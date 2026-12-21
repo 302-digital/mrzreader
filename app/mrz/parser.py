@@ -85,7 +85,10 @@ def parse_date(yymmdd: str, kind: str, today: date | None = None) -> str | None:
 
 
 def parse_name(s: str) -> tuple[str, str]:
-    s = _alpha(s).rstrip("<")
+    # Name parts are joined by '<' and surname/given names by '<<', so a run of
+    # three or more '<' can only be filler: anything after it is OCR noise
+    # (fillers are often misread as K, C or G).
+    s = _alpha(s).split("<<<", 1)[0].rstrip("<")
     surname, _, given = s.partition("<<")
     return surname.replace("<", " ").strip(), given.replace("<", " ").strip()
 

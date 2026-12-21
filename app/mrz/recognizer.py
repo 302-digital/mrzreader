@@ -4,21 +4,25 @@ from __future__ import annotations
 
 import io
 import os
+import re
+import subprocess
 import time
 import warnings
 from dataclasses import dataclass
 
 import cv2
 import numpy as np
-import pytesseract
 from PIL import Image, ImageOps
 
 from .parser import MRZResult, find_mrz, merge_results
 
 Image.MAX_IMAGE_PIXELS = int(os.getenv("MRZ_MAX_IMAGE_PIXELS", 50_000_000))
 
+TESS_CMD = os.getenv("MRZ_TESS_CMD", "tesseract")
 TESS_LANG = os.getenv("MRZ_TESS_LANG", "eng")  # an mrz/ocrb traineddata model can be used
-TESS_CONFIG = "--oem 1 --psm 6 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<"
+TESS_TIMEOUT = float(os.getenv("MRZ_TESS_TIMEOUT", 20))
+TESS_ARGS = ["--oem", "1", "--psm", "6",
+             "-c", "tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<"]
 WORK_HEIGHT = 800
 
 
@@ -129,8 +133,33 @@ def _prepare(crop: np.ndarray) -> list[np.ndarray]:
     return [crop, denoised, binary]
 
 
+class OCRError(RuntimeError):
+    pass
+
+
+def tesseract_version() -> str:
+    """Tesseract version, e.g. "5.5.0"; raises OCRError if it cannot be run."""
+    try:
+        out = subprocess.run([TESS_CMD, "--version"], capture_output=True, timeout=10, check=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise OCRError("Tesseract is not available") from e
+    m = re.search(r"tesseract\s+v?(\S+)", (out.stdout + out.stderr).decode(errors="replace"))
+    return m.group(1) if m else "unknown"
+
+
 def _ocr(img: np.ndarray) -> list[str]:
-    text = pytesseract.image_to_string(img, lang=TESS_LANG, config=TESS_CONFIG)
+    """Run Tesseract fully in memory: the image goes in via stdin and the text
+    comes back via stdout, so neither the image nor the read MRZ touch the disk."""
+    ok, png = cv2.imencode(".png", img)
+    if not ok:
+        return []
+    try:
+        out = subprocess.run([TESS_CMD, "stdin", "stdout", "-l", TESS_LANG, *TESS_ARGS],
+                             input=png.tobytes(), capture_output=True,
+                             timeout=TESS_TIMEOUT, check=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise OCRError("Tesseract failed") from e
+    text = out.stdout.decode("utf-8", errors="replace")
     return [ln for ln in text.splitlines() if ln.strip()]
 
 

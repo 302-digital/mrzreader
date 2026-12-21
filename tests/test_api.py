@@ -95,3 +95,43 @@ def test_no_mrz():
     r = client.post("/api/v1/mrz/recognize", files={"file": ("e.png", buf.getvalue(), "image/png")})
     assert r.status_code == 422
     assert r.json()["detail"]["error"] == "mrz_not_found"
+
+
+@needs_tesseract
+def test_recognition_writes_nothing_to_disk(tmp_path, monkeypatch):
+    """The image and the read MRZ must never touch the file system."""
+    import os
+    import tempfile
+
+    scratch = tmp_path / "tmp"
+    scratch.mkdir()
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    monkeypatch.chdir(tmp_path)
+    system_tmp_before = set(os.listdir("/tmp"))
+
+    image = render_document(make_td3())
+    r = client.post("/api/v1/mrz/recognize", files={"file": ("p.jpg", image, "image/jpeg")})
+    assert r.status_code == 200 and r.json()["valid"]
+
+    assert list(scratch.iterdir()) == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["tmp"]
+    assert set(os.listdir("/tmp")) - system_tmp_before == set()
+
+
+def test_ocr_failure_is_503(monkeypatch):
+    from app.mrz import recognizer
+
+    monkeypatch.setattr(recognizer, "TESS_CMD", "/nonexistent/tesseract")
+    r = client.post("/api/v1/mrz/recognize",
+                    files={"file": ("p.png", _blank_png(), "image/png")})
+    assert r.status_code == 503
+    assert r.json()["detail"]["error"] == "tesseract_unavailable"
+    assert client.get("/health").status_code == 503
+
+
+def _blank_png() -> bytes:
+    img = Image.new("L", (400, 300), 255)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()

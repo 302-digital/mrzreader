@@ -95,3 +95,15 @@ def test_find_mrz_in_noisy_text():
 def test_unknown_format():
     with pytest.raises(ValueError):
         parse_lines(["ABC<<", "DEF<<"])
+
+
+def test_noise_after_name_fillers_is_dropped():
+    l1 = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<K66K<<"
+    r = parse_lines([l1, TD3[1]])
+    assert r.fields["surname"] == "ERIKSSON"
+    assert r.fields["given_names"] == "ANNA MARIA"
+
+
+def test_surname_only():
+    r = parse_lines(["P<UTOERIKSSON<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<", TD3[1]])
+    assert r.fields["surname"] == "ERIKSSON" and r.fields["given_names"] == ""

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>MRZ Reader · Demo</title>
+  <link rel="stylesheet" href="demo.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1>MRZ Reader <span>demo</span></h1>
+    <p class="privacy">Images are processed in memory and never stored. Only the decoded data is returned.</p>
+  </header>
+
+  <main>
+    <section class="scanner" aria-label="Scanner">
+      <div class="modes" role="radiogroup" aria-label="Document type">
+        <button type="button" role="radio" aria-checked="true" data-mode="passport">Passport</button>
+        <button type="button" role="radio" aria-checked="false" data-mode="id">ID card (back)</button>
+      </div>
+
+      <div class="viewfinder" id="viewfinder">
+        <video id="video" playsinline muted></video>
+
+        <div class="guide" id="guide" aria-hidden="true">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div class="sketch" id="sketch">
+            <div class="photo"></div>
+            <div class="text-lines"><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="mrz-band" id="mrzBand">
+            <span class="mrz-sample" id="mrzSample">P&lt;UTOERIKSSON&lt;&lt;ANNA&lt;MARIA&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</span>
+            <span class="mrz-label">Align the MRZ lines here</span>
+          </div>
+        </div>
+
+        <p class="hint" id="hint">Fit the document into the frame with the machine-readable lines in the highlighted band</p>
+
+        <div class="idle" id="idle">
+          <div class="idle-panel">
+            <button type="button" class="primary" id="startCamera">Start camera</button>
+            <p>or drop an image here</p>
+          </div>
+        </div>
+        <div class="flash" id="flash"></div>
+      </div>
+
+      <div class="controls">
+        <button type="button" class="primary" id="scan" disabled>Scan</button>
+        <label class="toggle"><input type="checkbox" id="auto"> Auto-scan</label>
+        <label class="file">
+          <input type="file" id="file" accept="image/*">
+          <span>Upload image</span>
+        </label>
+      </div>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="result" id="result" hidden aria-label="Result">
+      <div class="result-head">
+        <span class="badge" id="badge"></span>
+        <span class="format" id="format"></span>
+        <span class="time" id="time"></span>
+      </div>
+      <table>
+        <tbody id="fields"></tbody>
+      </table>
+      <div class="mrz-lines" id="lines"></div>
+      <p class="corrections" id="corrections" hidden></p>
+      <div class="result-actions">
+        <button type="button" id="copy">Copy JSON</button>
+        <button type="button" id="clear">Clear</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <a href="../docs">API docs</a> · <a href="../openapi.json">OpenAPI</a>
+  </footer>
+</body>
+</html>

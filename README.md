@@ -21,6 +21,39 @@ docker run --rm -p 8000:8000 mrzreader
 ```
 
 The number of uvicorn workers is set by `WEB_CONCURRENCY` (default 2).
+The service writes nothing to disk, so it can run with a read-only root file system:
+
+```bash
+docker run --rm --read-only -p 8000:8000 ghcr.io/302-digital/mrzreader:latest
+```
+
+## Demo page
+
+Open http://localhost:8000/demo/ for a test client:
+
+- **Camera with a guide frame.** The viewfinder dims everything outside a frame shaped like
+  a passport data page or the back of an ID card, with a highlighted band where the MRZ
+  lines should go. Only the part of the frame inside the guide is sent to the API.
+- **Auto-scan** keeps capturing frames until all check digits match (up to 30 attempts),
+  with hints when no MRZ is found.
+- **Upload or drop an image** when there is no camera.
+- The result shows every field, which check digits matched and any OCR corrections.
+
+Browsers allow the camera only over HTTPS or on `localhost`, so serve the service over
+HTTPS to try the camera from a phone. The page loads nothing from other origins and is
+served with a strict Content Security Policy. Set `MRZ_DEMO_ENABLED=false` to turn it off.
+
+## Privacy
+
+The service returns the decoded data and keeps nothing:
+
+- Images are decoded in memory. Tesseract gets each crop through stdin and returns the
+  text through stdout, so neither the image nor the read MRZ ever touch the disk.
+  A test checks this, and CI runs the published image with `--read-only`.
+- Nothing is logged except the access log line (method, path, status).
+- Validation errors never echo the submitted values back.
+- API responses carry `Cache-Control: no-store`.
+- The demo page keeps frames only in browser memory until they are sent.
 
 ### Image and CI
 
@@ -97,7 +130,7 @@ Response:
 | 422 | `mrz_not_found` | No MRZ in the image (also returns `attempts`, `elapsed_ms`) |
 | 422 | `bad_mrz` | `/parse`: the lines match no MRZ format |
 | 422 | `validation_error` | Malformed request; `errors` lists the fields |
-| 503 | `tesseract_unavailable` | `/health`: Tesseract is not available |
+| 503 | `tesseract_unavailable` | Tesseract is not available or failed |
 
 ## How it works
 
@@ -119,6 +152,8 @@ Response:
 | `MRZ_MAX_UPLOAD_BYTES` | `10485760` | Upload size limit |
 | `MRZ_MAX_IMAGE_PIXELS` | `50000000` | Decompression bomb protection |
 | `MRZ_TESS_LANG` | `eng` | Tesseract model |
+| `MRZ_TESS_TIMEOUT` | `20` | Seconds before one Tesseract pass is aborted |
+| `MRZ_DEMO_ENABLED` | `true` | Serve the demo page at `/demo/` |
 
 **For production**, use a Tesseract model trained on the OCR-B (MRZ) font: put the
 `.traineddata` file into `/usr/share/tesseract-ocr/5/tessdata/` and set

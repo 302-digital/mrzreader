@@ -8,18 +8,31 @@ import os
 import tomllib
 from pathlib import Path
 
-import pytesseract
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from .mrz.parser import parse_lines
-from .mrz.recognizer import ImageError, load_image, recognize
+from .mrz.recognizer import ImageError, OCRError, load_image, recognize, tesseract_version
 from .schemas import Base64Request, Health, MRZResult, ParseRequest, RecognitionResult, error
 
 MAX_UPLOAD = int(os.getenv("MRZ_MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
+DEMO_ENABLED = os.getenv("MRZ_DEMO_ENABLED", "true").lower() not in ("0", "false", "no", "off")
+DEMO_DIR = Path(__file__).resolve().parent / "static" / "demo"
+
+# The demo page loads nothing from other origins and may use only the camera.
+DEMO_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
+                               "img-src 'self' data: blob:; media-src 'self' blob: mediastream:; "
+                               "connect-src 'self'; base-uri 'none'; form-action 'none'; "
+                               "frame-ancestors 'none'",
+    "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
 
 
 def _version() -> str:
@@ -55,7 +68,23 @@ IMAGE_ERRORS = {
                mrz_not_found={"error": "mrz_not_found", "message": "No MRZ found in the image",
                               "attempts": 12, "elapsed_ms": 1519},
                **VALIDATION_422),
+    503: error("The OCR engine is not available or failed",
+               tesseract_unavailable={"error": "tesseract_unavailable",
+                                      "message": "Tesseract is not available"}),
 }
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/api/"):
+        # responses carry personal data: never cache them anywhere
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+    elif path == "/demo" or path.startswith("/demo/"):
+        response.headers.update(DEMO_HEADERS)
+    return response
 
 
 @app.exception_handler(RequestValidationError)
@@ -93,7 +122,10 @@ async def _recognize_bytes(data: bytes) -> dict:
     except ImageError as e:
         status = 413 if e.too_large else 400
         raise _fail(status, "too_large" if e.too_large else "bad_image", str(e)) from e
-    rec = await run_in_threadpool(recognize, gray)
+    try:
+        rec = await run_in_threadpool(recognize, gray)
+    except OCRError as e:
+        raise _fail(503, "tesseract_unavailable", str(e)) from e
     return _response(rec)
 
 
@@ -103,9 +135,9 @@ async def _recognize_bytes(data: bytes) -> dict:
                                                       "message": "Tesseract is not available"})})
 def health() -> dict:
     try:
-        tess = str(pytesseract.get_tesseract_version())
-    except Exception:  # noqa: BLE001
-        raise _fail(503, "tesseract_unavailable", "Tesseract is not available")
+        tess = tesseract_version()
+    except OCRError as e:
+        raise _fail(503, "tesseract_unavailable", "Tesseract is not available") from e
     return {"status": "ok", "tesseract": tess}
 
 
@@ -161,3 +193,11 @@ def parse(req: ParseRequest) -> dict:
     except ValueError as e:
         raise _fail(422, "bad_mrz", str(e)) from e
 
+
+
+if DEMO_ENABLED:
+    @app.get("/demo", include_in_schema=False)
+    def demo_redirect() -> RedirectResponse:
+        return RedirectResponse("demo/")
+
+    app.mount("/demo/", StaticFiles(directory=DEMO_DIR, html=True), name="demo")
