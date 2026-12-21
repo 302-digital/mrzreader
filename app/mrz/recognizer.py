@@ -24,6 +24,11 @@ TESS_TIMEOUT = float(os.getenv("MRZ_TESS_TIMEOUT", 20))
 TESS_ARGS = ["--oem", "1", "--psm", "6",
              "-c", "tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<"]
 WORK_HEIGHT = 800
+WORK_MAX_WIDTH = 4000     # caps the detection copy for very wide images
+OCR_WIDTH = 1600
+OCR_MAX_HEIGHT = 2400     # caps the upscaled crop for very tall regions
+MIN_SIDE = 50             # an MRZ cannot fit in fewer pixels
+MAX_ASPECT = 20           # passport pages are ~1.4:1; 20:1 is already absurd
 
 
 class ImageError(ValueError):
@@ -52,6 +57,11 @@ def load_image(data: bytes) -> np.ndarray:
         raise ImageError("Image has too many pixels", too_large=True) from e
     except Exception as e:  # noqa: BLE001
         raise ImageError("Cannot read the image") from e
+    w, h = img.size
+    # Every later step rescales to a fixed size, so extreme proportions would blow up
+    # one side (a 20000x1 strip becomes gigabytes). Reject what cannot be a document.
+    if min(w, h) < MIN_SIDE or max(w, h) > MAX_ASPECT * min(w, h):
+        raise ImageError("The image is too small or too narrow to contain an MRZ")
     return np.array(img)
 
 
@@ -72,8 +82,8 @@ def find_mrz_regions(gray: np.ndarray, max_regions: int = 3) -> list[Region]:
     Returns rectangles in gray coordinates and the block skew angle.
     """
     h, w = gray.shape
-    scale = WORK_HEIGHT / h
-    small = cv2.resize(gray, (max(1, int(w * scale)), WORK_HEIGHT))
+    scale = min(WORK_HEIGHT / h, WORK_MAX_WIDTH / w)
+    small = cv2.resize(gray, (max(1, int(w * scale)), max(1, int(h * scale))))
     sh, sw = small.shape
 
     small = cv2.GaussianBlur(small, (3, 3), 0)
@@ -123,10 +133,10 @@ def _crop(img: np.ndarray, box: tuple[int, int, int, int], angle: float) -> np.n
 def _prepare(crop: np.ndarray) -> list[np.ndarray]:
     """Resize for Tesseract; variants: original, denoised, binarized."""
     h, w = crop.shape
-    target_w = 1600
-    if w < target_w:
-        f = target_w / w
-        crop = cv2.resize(crop, (target_w, int(h * f)), interpolation=cv2.INTER_CUBIC)
+    if w < OCR_WIDTH:
+        f = min(OCR_WIDTH / w, OCR_MAX_HEIGHT / h)
+        if f > 1:
+            crop = cv2.resize(crop, (int(w * f), int(h * f)), interpolation=cv2.INTER_CUBIC)
     crop = cv2.copyMakeBorder(crop, 20, 20, 20, 20, cv2.BORDER_REPLICATE)
     denoised = cv2.medianBlur(crop, 5)
     _, binary = cv2.threshold(denoised, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)

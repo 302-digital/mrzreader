@@ -12,6 +12,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -72,10 +73,12 @@ app = FastAPI(
 VALIDATION_422 = {"invalid_request": {"error": "validation_error", "message": "Invalid request",
                                       "errors": [{"loc": ["body", "lines"], "msg": "Field required",
                                                   "type": "missing"}]}}
+BAD_REQUEST = {"bad_request": {"error": "bad_request", "message": "There was an error parsing the body"}}
 IMAGE_ERRORS = {
-    400: error("The image is empty or cannot be decoded",
+    400: error("The body cannot be parsed, or the image is empty or cannot be decoded",
                empty_image={"error": "empty_image", "message": "Empty file"},
-               bad_image={"error": "bad_image", "message": "Cannot read the image"}),
+               bad_image={"error": "bad_image", "message": "Cannot read the image"},
+               **BAD_REQUEST),
     413: error("The image exceeds `MRZ_MAX_UPLOAD_BYTES` or `MRZ_MAX_IMAGE_PIXELS`",
                too_large={"error": "too_large", "message": "File is larger than 10485760 bytes"}),
     422: error("No MRZ was found, or the request is invalid",
@@ -101,6 +104,21 @@ async def security_headers(request: Request, call_next):
     elif path.startswith("/widget/"):
         response.headers.update(WIDGET_HEADERS)
     return response
+
+
+# Errors raised by the framework itself (unparsable body, unknown route, wrong method)
+# carry a plain string; give them the same shape as every other error.
+FRAMEWORK_CODES = {400: "bad_request", 404: "not_found", 405: "method_not_allowed"}
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+    if isinstance(exc.detail, dict):
+        detail = exc.detail
+    else:
+        detail = {"error": FRAMEWORK_CODES.get(exc.status_code, "http_error"), "message": str(exc.detail)}
+    return JSONResponse(status_code=exc.status_code, content={"detail": detail},
+                        headers=getattr(exc, "headers", None))
 
 
 @app.exception_handler(RequestValidationError)
@@ -179,7 +197,8 @@ async def recognize_upload(
               "The image is empty, cannot be decoded, or is not valid base64",
               empty_image={"error": "empty_image", "message": "Empty file"},
               bad_image={"error": "bad_image", "message": "Cannot read the image"},
-              bad_base64={"error": "bad_base64", "message": "Invalid base64"})})
+              bad_base64={"error": "bad_base64", "message": "Invalid base64"},
+              **BAD_REQUEST)})
 async def recognize_base64(req: Base64Request) -> dict:
     """Same as `/api/v1/mrz/recognize`, with the image sent as base64 in JSON."""
     payload = req.image.split(",", 1)[1] if req.image.startswith("data:") else req.image
@@ -192,7 +211,7 @@ async def recognize_base64(req: Base64Request) -> dict:
 
 @app.post("/api/v1/mrz/parse", tags=["mrz"], summary="Parse and validate ready MRZ lines",
           response_model=MRZResult, response_model_exclude_unset=True,
-          responses={422: error(
+          responses={400: error("The body is not valid JSON", **BAD_REQUEST), 422: error(
               "The lines do not match any MRZ format, or the request is invalid",
               bad_mrz={"error": "bad_mrz", "message": "Cannot detect MRZ format: 2 lines of length "
                                                       "[5, 5]; expected 3x30 (TD1), 2x36 (TD2) or 2x44 (TD3)"},

@@ -1,6 +1,8 @@
 # MRZ Recognition Service
 
 [![CI](https://github.com/302-digital/mrzreader/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/302-digital/mrzreader/actions/workflows/docker.yml)
+[![Security](https://github.com/302-digital/mrzreader/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/302-digital/mrzreader/actions/workflows/security.yml)
+[![CodeQL](https://github.com/302-digital/mrzreader/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/302-digital/mrzreader/actions/workflows/codeql.yml)
 [![Version](https://img.shields.io/github/v/tag/302-digital/mrzreader?sort=semver&label=version)](https://github.com/302-digital/mrzreader/tags)
 [![Image](https://img.shields.io/badge/image-ghcr.io%2F302--digital%2Fmrzreader-2496ED?logo=docker&logoColor=white)](https://github.com/302-digital/mrzreader/pkgs/container/mrzreader)
 [![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-555)](https://github.com/302-digital/mrzreader/pkgs/container/mrzreader)
@@ -151,6 +153,39 @@ The service returns the decoded data and keeps nothing:
 - Validation errors never echo the submitted values back.
 - API responses carry `Cache-Control: no-store`.
 - The demo page keeps frames only in browser memory until they are sent.
+
+Run the container hardened, the same way CI runs the published image:
+
+```bash
+docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g \
+  -p 8000:8000 ghcr.io/302-digital/mrzreader:latest
+```
+
+## Security checks
+
+| Check | Tool | When | Blocks |
+|---|---|---|---|
+| OS and Python CVEs in the image, secrets baked into it | Trivy | every build, before publishing | HIGH/CRITICAL with a fix available |
+| CVEs in the published `latest` image | Trivy | nightly | same; all HIGH/CRITICAL go to the Security tab |
+| Python dependencies (`uv.lock`) | pip-audit | every push, nightly | any known vulnerability |
+| Code (service and widget) | CodeQL, `security-extended` | every push, weekly | findings in the Security tab |
+| API against its own spec | Schemathesis | every build | 5xx, undocumented status, schema mismatch |
+| Hostile images: corrupt, truncated, pixel bombs, extreme sizes and formats | pytest | every build | any 5xx or a request over 30 s |
+| Passport data in logs, stdout or error responses | pytest | every build | any leak |
+| Images or MRZ text written to disk | pytest, read-only container | every build | any write |
+| Secrets in git history | gitleaks | every push, nightly | any finding |
+| GitHub Actions workflows | zizmor | every push, nightly | any finding |
+| Dependency updates (Python, base images, actions) | Dependabot | weekly | opens PRs |
+
+Actions, base images and scanner images are pinned by commit SHA or digest, so a moved tag
+cannot change what runs. Scanner versions and dev tools are locked in `uv.lock` or pinned
+by digest in the workflows (Dependabot does not update the digests in workflow `env`).
+
+Not covered by these checks and still worth doing: branch protection on `main` that requires
+the `docker`, `security` and `codeql` checks, GitHub secret scanning with push protection,
+and Dependabot alerts (repository settings, done by an admin); no outbound network for the
+container in production; and a review of the personal data processing against the law
+that applies to you (152-FZ, GDPR, KVKK).
 
 ### Image and CI
 

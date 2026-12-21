@@ -128,8 +128,9 @@ class Health(BaseModel):
     tesseract: str = Field(..., examples=["5.5.0"])
 
 
-ErrorCode = Literal["empty_image", "bad_image", "bad_base64", "too_large", "mrz_not_found",
-                    "bad_mrz", "validation_error", "tesseract_unavailable"]
+ErrorCode = Literal["bad_request", "empty_image", "bad_image", "bad_base64", "too_large",
+                    "mrz_not_found", "bad_mrz", "validation_error", "tesseract_unavailable",
+                    "not_found", "method_not_allowed", "http_error"]
 
 
 class ErrorDetail(BaseModel):

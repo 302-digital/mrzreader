@@ -6,7 +6,7 @@
     "license": {
       "name": "Proprietary"
     },
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   "paths": {
     "/health": {
@@ -80,7 +80,7 @@
             }
           },
           "400": {
-            "description": "The image is empty or cannot be decoded",
+            "description": "The body cannot be parsed, or the image is empty or cannot be decoded",
             "content": {
               "application/json": {
                 "schema": {
@@ -100,6 +100,14 @@
                       "detail": {
                         "error": "bad_image",
                         "message": "Cannot read the image"
+                      }
+                    }
+                  },
+                  "bad_request": {
+                    "value": {
+                      "detail": {
+                        "error": "bad_request",
+                        "message": "There was an error parsing the body"
                       }
                     }
                   }
@@ -250,6 +258,14 @@
                         "message": "Invalid base64"
                       }
                     }
+                  },
+                  "bad_request": {
+                    "value": {
+                      "detail": {
+                        "error": "bad_request",
+                        "message": "There was an error parsing the body"
+                      }
+                    }
                   }
                 }
               }
@@ -363,6 +379,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MRZResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "bad_request": {
+                    "value": {
+                      "detail": {
+                        "error": "bad_request",
+                        "message": "There was an error parsing the body"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -481,6 +517,7 @@
           "error": {
             "type": "string",
             "enum": [
+              "bad_request",
               "empty_image",
               "bad_image",
               "bad_base64",
@@ -488,7 +525,10 @@
               "mrz_not_found",
               "bad_mrz",
               "validation_error",
-              "tesseract_unavailable"
+              "tesseract_unavailable",
+              "not_found",
+              "method_not_allowed",
+              "http_error"
             ],
             "title": "Error",
             "description": "Machine-readable error code"
