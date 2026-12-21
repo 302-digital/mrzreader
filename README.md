@@ -1,5 +1,14 @@
 # MRZ Recognition Service
 
+[![CI](https://github.com/302-digital/mrzreader/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/302-digital/mrzreader/actions/workflows/docker.yml)
+[![Version](https://img.shields.io/github/v/tag/302-digital/mrzreader?sort=semver&label=version)](https://github.com/302-digital/mrzreader/tags)
+[![Image](https://img.shields.io/badge/image-ghcr.io%2F302--digital%2Fmrzreader-2496ED?logo=docker&logoColor=white)](https://github.com/302-digital/mrzreader/pkgs/container/mrzreader)
+[![Platforms](https://img.shields.io/badge/platforms-linux%2Famd64%20%7C%20linux%2Farm64-555)](https://github.com/302-digital/mrzreader/pkgs/container/mrzreader)
+[![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?logo=openapiinitiative&logoColor=white)](openapi.json)
+[![ICAO 9303](https://img.shields.io/badge/ICAO%209303-TD1%20%7C%20TD2%20%7C%20TD3%20%7C%20MRV-0A66C2)](#api)
+[![Widget languages](https://img.shields.io/badge/widget-en%20%7C%20ru%20%7C%20tr%20%7C%20ar-8A2BE2)](#languages)
+
 A REST service that recognizes the Machine Readable Zone (MRZ) of travel documents
 per ICAO 9303: passports (TD3), ID cards (TD1, TD2) and visas (MRV-A, MRV-B).
 
