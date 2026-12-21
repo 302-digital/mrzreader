@@ -14,7 +14,7 @@ def test_demo_redirects_to_slash():
 def test_demo_page_and_assets():
     page = client.get("/demo/")
     assert page.status_code == 200 and "text/html" in page.headers["content-type"]
-    assert 'id="guide"' in page.text and 'id="mrzBand"' in page.text
+    assert "<mrz-scanner" in page.text and "../widget/mrz-scanner.js" in page.text
     for asset in ("demo.js", "demo.css"):
         r = client.get(f"/demo/{asset}")
         assert r.status_code == 200, asset
@@ -28,9 +28,33 @@ def test_demo_security_headers():
 
 
 def test_demo_uses_only_relative_urls():
-    js = client.get("/demo/demo.js").text
-    assert "http://" not in js and "https://" not in js
-    assert "../api/v1/mrz/recognize" in js
+    for path in ("/demo/demo.js", "/widget/mrz-scanner.js"):
+        js = client.get(path).text
+        code = "\n".join(line for line in js.splitlines() if not line.lstrip().startswith("//"))
+        assert "http://" not in code and "https://" not in code, path
+
+
+def test_widget_is_loadable_cross_origin():
+    r = client.get("/widget/mrz-scanner.js")
+    assert r.status_code == 200
+    assert "javascript" in r.headers["content-type"]
+    assert r.headers["access-control-allow-origin"] == "*"
+    assert r.headers["cross-origin-resource-policy"] == "cross-origin"
+    assert 'customElements.define("mrz-scanner"' in r.text
+    # default endpoint is resolved relative to the script, i.e. this service's API
+    assert 'new URL("../api/v1/mrz/recognize", import.meta.url)' in r.text
+
+
+def test_widget_styles_work_under_strict_csp():
+    js = client.get("/widget/mrz-scanner.js").text
+    assert "adoptedStyleSheets" in js
+
+
+def test_api_has_no_cors():
+    # the API is meant to be called through the host app's backend, not cross-origin
+    r = client.post("/api/v1/mrz/parse", json={"lines": ["XX", "YY"]},
+                    headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in r.headers
 
 
 def test_api_responses_are_not_cached():

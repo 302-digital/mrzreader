@@ -27,21 +27,83 @@ The service writes nothing to disk, so it can run with a read-only root file sys
 docker run --rm --read-only -p 8000:8000 ghcr.io/302-digital/mrzreader:latest
 ```
 
+## Embedding the scanner in a web app
+
+The scanner is a web component, `<mrz-scanner>`, served by the service at
+`/widget/mrz-scanner.js`. It shows the camera with a document-shaped guide frame and a
+highlighted MRZ band, crops each frame to the guide, sends it for recognition and reports
+the result as a DOM event. It works in any framework (React, Vue, Angular, plain HTML),
+and its styles are isolated in a shadow root.
+
+```html
+<script type="module" src="https://mrz.example.com/widget/mrz-scanner.js"></script>
+
+<mrz-scanner endpoint="/api/mrz/recognize" document="passport" auto-scan stop-on-result></mrz-scanner>
+
+<script type="module">
+  const scanner = document.querySelector("mrz-scanner");
+  scanner.addEventListener("mrz-result", (e) => {
+    if (e.detail.valid) fillForm(e.detail.fields);   // same body as POST /api/v1/mrz/recognize
+  });
+  scanner.start();                                    // or let the user press "Start camera"
+</script>
+```
+
+**Call the API through your backend.** Point `endpoint` at a route of your own app that
+checks the user, limits the rate and forwards the multipart request to the MRZ service on
+the internal network. The MRZ API sends no CORS headers on purpose, so browsers cannot
+call it from other sites. Ready-made examples:
+
+- [`examples/proxy-server.mjs`](examples/proxy-server.mjs): a Node backend (no
+  dependencies) serving [`examples/embed.html`](examples/embed.html), a check-in form that
+  opens the scanner in a dialog and fills itself in.
+  Run `MRZ_URL=http://localhost:8000 node examples/proxy-server.mjs` and open http://localhost:3000.
+- [`examples/nginx.conf`](examples/nginx.conf): the same with nginx.
+
+The widget script itself is public: it is sent with `Access-Control-Allow-Origin: *`, so
+pages on any domain can load it as a module. You can also serve it from your own domain
+(see the nginx example) or copy the file into your app.
+
+| Attribute | |
+|---|---|
+| `endpoint` | Your recognition route. Default: this service's own `/api/v1/mrz/recognize` |
+| `document` | `passport` or `id`; fixes the guide shape and hides the type switch |
+| `auto-scan` | Scan continuously once the camera is on, until all check digits match |
+| `autostart` | Start the camera when the element is attached |
+| `stop-on-result` | Release the camera after a valid result |
+| `no-upload` | Hide the "Upload image" button |
+| `credentials` | `fetch` credentials mode: `same-origin` (default), `include`, `omit` |
+| `max-attempts` | Auto-scan attempts before giving up (default 30) |
+
+| Property / method | |
+|---|---|
+| `headers` | Object, or (async) function returning one, added to each request (e.g. a CSRF token) |
+| `texts` | Overrides for any UI string, e.g. to translate the interface |
+| `start()`, `stop()` | Turn the camera on and off |
+| `scan()`, `scanFile(file)` | Recognize one camera frame or an image; resolve to the result or `null` |
+| `reset()` | Clear the status line |
+
+| Event | `detail` |
+|---|---|
+| `mrz-result` | The API response: `valid`, `fields`, `checks`, `lines`, ... |
+| `mrz-error` | `{ status, error, message }` |
+| `mrz-camera` | `{ state: "started" \| "stopped" \| "error", error? }` |
+
+Theme it with CSS custom properties (`--mrz-accent`, `--mrz-ok`, `--mrz-warn`, `--mrz-error`,
+`--mrz-text`, `--mrz-muted`, `--mrz-surface`, `--mrz-border`, `--mrz-radius`,
+`--mrz-aspect-ratio`) or `::part(viewfinder | guide | band | controls | button | status)`.
+
+Browsers allow the camera only over HTTPS or on `localhost`. In a mobile app's WebView the
+camera permission must also be granted by the native app.
+
 ## Demo page
 
-Open http://localhost:8000/demo/ for a test client:
+http://localhost:8000/demo/ is the same component with a result table: every field, which
+check digits matched and any OCR corrections. It loads nothing from other origins and is
+served with a strict Content Security Policy.
 
-- **Camera with a guide frame.** The viewfinder dims everything outside a frame shaped like
-  a passport data page or the back of an ID card, with a highlighted band where the MRZ
-  lines should go. Only the part of the frame inside the guide is sent to the API.
-- **Auto-scan** keeps capturing frames until all check digits match (up to 30 attempts),
-  with hints when no MRZ is found.
-- **Upload or drop an image** when there is no camera.
-- The result shows every field, which check digits matched and any OCR corrections.
-
-Browsers allow the camera only over HTTPS or on `localhost`, so serve the service over
-HTTPS to try the camera from a phone. The page loads nothing from other origins and is
-served with a strict Content Security Policy. Set `MRZ_DEMO_ENABLED=false` to turn it off.
+Set `MRZ_DEMO_ENABLED=false` to turn the demo off, and `MRZ_WIDGET_ENABLED=false` to stop
+serving the widget (which also turns off the demo).
 
 ## Privacy
 
@@ -154,6 +216,7 @@ Response:
 | `MRZ_TESS_LANG` | `eng` | Tesseract model |
 | `MRZ_TESS_TIMEOUT` | `20` | Seconds before one Tesseract pass is aborted |
 | `MRZ_DEMO_ENABLED` | `true` | Serve the demo page at `/demo/` |
+| `MRZ_WIDGET_ENABLED` | `true` | Serve the `<mrz-scanner>` widget at `/widget/` |
 
 **For production**, use a Tesseract model trained on the OCR-B (MRZ) font: put the
 `.traineddata` file into `/usr/share/tesseract-ocr/5/tessdata/` and set

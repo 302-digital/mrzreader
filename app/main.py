@@ -20,8 +20,22 @@ from .mrz.recognizer import ImageError, OCRError, load_image, recognize, tessera
 from .schemas import Base64Request, Health, MRZResult, ParseRequest, RecognitionResult, error
 
 MAX_UPLOAD = int(os.getenv("MRZ_MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
-DEMO_ENABLED = os.getenv("MRZ_DEMO_ENABLED", "true").lower() not in ("0", "false", "no", "off")
-DEMO_DIR = Path(__file__).resolve().parent / "static" / "demo"
+def _flag(name: str) -> bool:
+    return os.getenv(name, "true").lower() not in ("0", "false", "no", "off")
+
+
+WIDGET_ENABLED = _flag("MRZ_WIDGET_ENABLED")
+DEMO_ENABLED = WIDGET_ENABLED and _flag("MRZ_DEMO_ENABLED")  # the demo is built on the widget
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# The widget script is public and loaded by other sites as an ES module, which
+# browsers fetch in CORS mode.
+WIDGET_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "Cache-Control": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+}
 
 # The demo page loads nothing from other origins and may use only the camera.
 DEMO_HEADERS = {
@@ -84,6 +98,8 @@ async def security_headers(request: Request, call_next):
         response.headers["X-Content-Type-Options"] = "nosniff"
     elif path == "/demo" or path.startswith("/demo/"):
         response.headers.update(DEMO_HEADERS)
+    elif path.startswith("/widget/"):
+        response.headers.update(WIDGET_HEADERS)
     return response
 
 
@@ -195,9 +211,12 @@ def parse(req: ParseRequest) -> dict:
 
 
 
+if WIDGET_ENABLED:
+    app.mount("/widget/", StaticFiles(directory=STATIC_DIR / "widget"), name="widget")
+
 if DEMO_ENABLED:
     @app.get("/demo", include_in_schema=False)
     def demo_redirect() -> RedirectResponse:
         return RedirectResponse("demo/")
 
-    app.mount("/demo/", StaticFiles(directory=DEMO_DIR, html=True), name="demo")
+    app.mount("/demo/", StaticFiles(directory=STATIC_DIR / "demo", html=True), name="demo")

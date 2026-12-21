@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check-in · MRZ embedding example</title>
+  <!-- The widget: from the MRZ service directly, or proxied/self-hosted by your app. -->
+  <script type="module" src="{{WIDGET_URL}}"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2330; background: #f4f6fa; }
+    main { max-width: 560px; margin: 40px auto; padding: 28px; background: #fff; border-radius: 16px; box-shadow: 0 2px 12px rgba(20, 30, 60, .08); }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    p.lead { margin: 0 0 20px; color: #5b6475; }
+    label { display: block; margin-bottom: 12px; font-size: 13px; color: #5b6475; }
+    input { display: block; width: 100%; margin-top: 4px; padding: 9px 11px; font: inherit; color: #1d2330; border: 1px solid #cfd5e1; border-radius: 8px; }
+    input.filled { background: #effaf3; border-color: #7fd3a3; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    button { font: inherit; padding: 10px 18px; border-radius: 10px; border: 1px solid #cfd5e1; background: #fff; cursor: pointer; }
+    button.primary { background: #2f6bff; border-color: #2f6bff; color: #fff; font-weight: 600; }
+    .actions { display: flex; gap: 10px; margin-top: 8px; }
+    dialog { width: min(720px, 96vw); padding: 20px; border: 0; border-radius: 16px; background: #12151c; color: #e8eaf0; }
+    dialog::backdrop { background: rgba(10, 14, 24, .55); }
+    dialog header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    dialog h2 { margin: 0; font-size: 17px; }
+    dialog .close { background: transparent; color: #e8eaf0; border-color: #343a48; }
+    #note { margin-top: 14px; font-size: 13px; color: #5b6475; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Guest check-in</h1>
+    <p class="lead">Scan the passport to fill in the form.</p>
+
+    <form id="form" autocomplete="off">
+      <div class="row">
+        <label>Surname <input name="surname"></label>
+        <label>Given names <input name="given_names"></label>
+      </div>
+      <div class="row">
+        <label>Document number <input name="document_number"></label>
+        <label>Nationality <input name="nationality"></label>
+      </div>
+      <div class="row">
+        <label>Date of birth <input name="birth_date"></label>
+        <label>Date of expiry <input name="expiry_date"></label>
+      </div>
+      <div class="actions">
+        <button type="button" class="primary" id="open">Scan passport</button>
+        <button type="reset">Clear</button>
+      </div>
+      <p id="note"></p>
+    </form>
+  </main>
+
+  <dialog id="dialog">
+    <header>
+      <h2>Scan the passport</h2>
+      <button type="button" class="close" id="close">Close</button>
+    </header>
+    <!--
+      endpoint:        your backend route that forwards to the MRZ service (see proxy-server.mjs)
+      document:        fixes the document type and hides the switch
+      auto-scan:       keep scanning until every check digit matches
+      stop-on-result:  release the camera as soon as a valid result arrives
+    -->
+    <mrz-scanner id="scanner" endpoint="/api/mrz/recognize" document="passport"
+                 auto-scan stop-on-result></mrz-scanner>
+  </dialog>
+
+  <script type="module">
+    const dialog = document.getElementById("dialog");
+    const scanner = document.getElementById("scanner");
+    const form = document.getElementById("form");
+    const note = document.getElementById("note");
+
+    // Optional: translate the UI, e.g. scanner.texts = { scan: "...", startCamera: "..." };
+    // Optional: per-request headers, e.g. scanner.headers = () => ({ "X-CSRF-Token": token });
+
+    document.getElementById("open").addEventListener("click", async () => {
+      dialog.showModal();
+      await customElements.whenDefined("mrz-scanner");
+      scanner.start();
+    });
+
+    const close = () => { scanner.stop(); dialog.close(); };
+    document.getElementById("close").addEventListener("click", close);
+    dialog.addEventListener("cancel", () => scanner.stop());
+
+    scanner.addEventListener("mrz-result", (e) => {
+      const { valid, fields } = e.detail;
+      if (!valid) return;                    // keep scanning until the check digits match
+      for (const input of form.elements) {
+        if (input.name && input.name in fields) {
+          input.value = fields[input.name] ?? "";
+          input.classList.add("filled");
+        }
+      }
+      note.textContent = "Filled from the MRZ. Please check the names: they have no check digit.";
+      close();
+    });
+
+    form.addEventListener("reset", () => {
+      for (const input of form.elements) input.classList?.remove("filled");
+      note.textContent = "";
+    });
+  </script>
+</body>
+</html>
