@@ -5,41 +5,74 @@ from __future__ import annotations
 import base64
 import binascii
 import os
+import tomllib
+from pathlib import Path
 
 import pytesseract
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from .mrz.parser import parse_lines
 from .mrz.recognizer import ImageError, load_image, recognize
+from .schemas import Base64Request, Health, MRZResult, ParseRequest, RecognitionResult, error
 
 MAX_UPLOAD = int(os.getenv("MRZ_MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
 
+
+def _version() -> str:
+    with open(Path(__file__).resolve().parent.parent / "pyproject.toml", "rb") as f:
+        return tomllib.load(f)["project"]["version"]
+
+
 app = FastAPI(
     title="MRZ Recognition Service",
-    version="1.0.0",
-    description="Machine Readable Zone (MRZ) recognition for passports, ID cards and visas per ICAO 9303.",
+    version=_version(),
+    description=(
+        "Machine Readable Zone (MRZ) recognition for passports, ID cards and visas per ICAO 9303: "
+        "TD1, TD2, TD3, MRV-A, MRV-B.\n\n"
+        "Every error has the same shape: `{\"detail\": {\"error\": <code>, \"message\": <text>}}`."
+    ),
+    license_info={"name": "Proprietary"},
+    openapi_tags=[
+        {"name": "mrz", "description": "MRZ recognition and parsing"},
+        {"name": "service", "description": "Service status"},
+    ],
 )
 
+VALIDATION_422 = {"invalid_request": {"error": "validation_error", "message": "Invalid request",
+                                      "errors": [{"loc": ["body", "lines"], "msg": "Field required",
+                                                  "type": "missing"}]}}
+IMAGE_ERRORS = {
+    400: error("The image is empty or cannot be decoded",
+               empty_image={"error": "empty_image", "message": "Empty file"},
+               bad_image={"error": "bad_image", "message": "Cannot read the image"}),
+    413: error("The image exceeds `MRZ_MAX_UPLOAD_BYTES` or `MRZ_MAX_IMAGE_PIXELS`",
+               too_large={"error": "too_large", "message": "File is larger than 10485760 bytes"}),
+    422: error("No MRZ was found, or the request is invalid",
+               mrz_not_found={"error": "mrz_not_found", "message": "No MRZ found in the image",
+                              "attempts": 12, "elapsed_ms": 1519},
+               **VALIDATION_422),
+}
 
-class ParseRequest(BaseModel):
-    lines: list[str] = Field(..., min_length=2, max_length=3,
-                             examples=[["P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
-                                        "L898902C36UTO7408122F1204159ZE184226B<<<<<10"]])
-    format: str | None = Field(None, pattern="^(TD1|TD2|TD3|MRVA|MRVB)$")
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = [{k: v for k, v in e.items() if k in ("loc", "msg", "type")} for e in exc.errors()]
+    body = {"detail": {"error": "validation_error", "message": "Invalid request", "errors": errors}}
+    return JSONResponse(status_code=422, content=jsonable_encoder(body))
 
 
-class Base64Request(BaseModel):
-    image: str = Field(..., description="Base64-encoded image (a data URL is accepted)")
+def _fail(status: int, code: str, message: str, **extra) -> HTTPException:
+    return HTTPException(status, detail={"error": code, "message": message, **extra})
 
 
 def _response(rec) -> dict:
     if rec.result is None:
-        raise HTTPException(422, detail={"error": "mrz_not_found",
-                                         "message": "No MRZ found in the image",
-                                         "attempts": rec.attempts,
-                                         "elapsed_ms": rec.elapsed_ms})
+        raise _fail(422, "mrz_not_found", "No MRZ found in the image",
+                    attempts=rec.attempts, elapsed_ms=rec.elapsed_ms)
     out = rec.result.to_dict()
     out["meta"] = {
         "roi": dict(zip(("x", "y", "width", "height"), rec.roi)) if rec.roi else None,
@@ -52,46 +85,79 @@ def _response(rec) -> dict:
 
 async def _recognize_bytes(data: bytes) -> dict:
     if not data:
-        raise HTTPException(400, detail={"error": "empty_image", "message": "Empty file"})
+        raise _fail(400, "empty_image", "Empty file")
     if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, detail={"error": "too_large",
-                                         "message": f"File is larger than {MAX_UPLOAD} bytes"})
+        raise _fail(413, "too_large", f"File is larger than {MAX_UPLOAD} bytes")
     try:
         gray = load_image(data)
     except ImageError as e:
-        raise HTTPException(400, detail={"error": "bad_image", "message": str(e)}) from e
+        status = 413 if e.too_large else 400
+        raise _fail(status, "too_large" if e.too_large else "bad_image", str(e)) from e
     rec = await run_in_threadpool(recognize, gray)
     return _response(rec)
 
 
-@app.get("/health")
+@app.get("/health", tags=["service"], summary="Readiness check", response_model=Health,
+         responses={503: error("Tesseract is not available",
+                               tesseract_unavailable={"error": "tesseract_unavailable",
+                                                      "message": "Tesseract is not available"})})
 def health() -> dict:
     try:
         tess = str(pytesseract.get_tesseract_version())
     except Exception:  # noqa: BLE001
-        raise HTTPException(503, detail={"status": "down", "error": "tesseract_unavailable"})
+        raise _fail(503, "tesseract_unavailable", "Tesseract is not available")
     return {"status": "ok", "tesseract": tess}
 
 
-@app.post("/api/v1/mrz/recognize", summary="Recognize MRZ in an image (multipart)")
-async def recognize_upload(file: UploadFile = File(...)) -> dict:
+@app.post("/api/v1/mrz/recognize", tags=["mrz"], summary="Recognize MRZ in an image (multipart)",
+          response_model=RecognitionResult, response_model_exclude_unset=True,
+          responses=IMAGE_ERRORS)
+async def recognize_upload(
+    file: UploadFile = File(..., description="Document photo or scan: JPEG, PNG, WebP, TIFF or BMP"),
+) -> dict:
+    """Find the MRZ in a document image, read it and validate the check digits.
+
+    A response with `valid: false` still carries everything that was read:
+    `checks` shows which check digits failed.
+    """
     data = await file.read(MAX_UPLOAD + 1)
     return await _recognize_bytes(data)
 
 
-@app.post("/api/v1/mrz/recognize/base64", summary="Recognize MRZ in an image (base64 JSON)")
+@app.post("/api/v1/mrz/recognize/base64", tags=["mrz"],
+          summary="Recognize MRZ in an image (base64 JSON)",
+          response_model=RecognitionResult, response_model_exclude_unset=True,
+          responses={**IMAGE_ERRORS, 400: error(
+              "The image is empty, cannot be decoded, or is not valid base64",
+              empty_image={"error": "empty_image", "message": "Empty file"},
+              bad_image={"error": "bad_image", "message": "Cannot read the image"},
+              bad_base64={"error": "bad_base64", "message": "Invalid base64"})})
 async def recognize_base64(req: Base64Request) -> dict:
+    """Same as `/api/v1/mrz/recognize`, with the image sent as base64 in JSON."""
     payload = req.image.split(",", 1)[1] if req.image.startswith("data:") else req.image
     try:
         data = base64.b64decode(payload, validate=True)
     except (binascii.Error, ValueError) as e:
-        raise HTTPException(400, detail={"error": "bad_base64", "message": "Invalid base64"}) from e
+        raise _fail(400, "bad_base64", "Invalid base64") from e
     return await _recognize_bytes(data)
 
 
-@app.post("/api/v1/mrz/parse", summary="Parse and validate ready MRZ lines")
+@app.post("/api/v1/mrz/parse", tags=["mrz"], summary="Parse and validate ready MRZ lines",
+          response_model=MRZResult, response_model_exclude_unset=True,
+          responses={422: error(
+              "The lines do not match any MRZ format, or the request is invalid",
+              bad_mrz={"error": "bad_mrz", "message": "Cannot detect MRZ format: 2 lines of length "
+                                                      "[5, 5]; expected 3x30 (TD1), 2x36 (TD2) or 2x44 (TD3)"},
+              **VALIDATION_422)})
 def parse(req: ParseRequest) -> dict:
+    """Decode MRZ text obtained elsewhere (e.g. an NFC chip or another OCR) and check its digits.
+
+    Common OCR confusions are tolerated: letters in numeric fields are mapped to digits
+    and vice versa, and the document number is corrected when exactly one fix matches
+    its check digit.
+    """
     try:
         return parse_lines(req.lines, req.format).to_dict()
     except ValueError as e:
-        raise HTTPException(422, detail={"error": "bad_mrz", "message": str(e)}) from e
+        raise _fail(422, "bad_mrz", str(e)) from e
+

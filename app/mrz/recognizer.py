@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import time
+import warnings
 from dataclasses import dataclass
 
 import cv2
@@ -22,7 +23,9 @@ WORK_HEIGHT = 800
 
 
 class ImageError(ValueError):
-    pass
+    def __init__(self, message: str, too_large: bool = False):
+        super().__init__(message)
+        self.too_large = too_large
 
 
 @dataclass
@@ -36,10 +39,13 @@ class Recognition:
 
 def load_image(data: bytes) -> np.ndarray:
     try:
-        img = Image.open(io.BytesIO(data))
-        img = ImageOps.exif_transpose(img).convert("L")
-    except Image.DecompressionBombError as e:
-        raise ImageError("Image is too large") from e
+        with warnings.catch_warnings():
+            # Pillow only warns between 1x and 2x MAX_IMAGE_PIXELS: make it an error
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            img = Image.open(io.BytesIO(data))
+            img = ImageOps.exif_transpose(img).convert("L")
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as e:
+        raise ImageError("Image has too many pixels", too_large=True) from e
     except Exception as e:  # noqa: BLE001
         raise ImageError("Cannot read the image") from e
     return np.array(img)

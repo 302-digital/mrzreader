@@ -1,0 +1,1067 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "MRZ Recognition Service",
+    "description": "Machine Readable Zone (MRZ) recognition for passports, ID cards and visas per ICAO 9303: TD1, TD2, TD3, MRV-A, MRV-B.\n\nEvery error has the same shape: `{\"detail\": {\"error\": <code>, \"message\": <text>}}`.",
+    "license": {
+      "name": "Proprietary"
+    },
+    "version": "1.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Readiness check",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Tesseract is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "tesseract_unavailable": {
+                    "value": {
+                      "detail": {
+                        "error": "tesseract_unavailable",
+                        "message": "Tesseract is not available"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mrz/recognize": {
+      "post": {
+        "tags": [
+          "mrz"
+        ],
+        "summary": "Recognize MRZ in an image (multipart)",
+        "description": "Find the MRZ in a document image, read it and validate the check digits.\n\nA response with `valid: false` still carries everything that was read:\n`checks` shows which check digits failed.",
+        "operationId": "recognize_upload_api_v1_mrz_recognize_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_recognize_upload_api_v1_mrz_recognize_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecognitionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The image is empty or cannot be decoded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "empty_image": {
+                    "value": {
+                      "detail": {
+                        "error": "empty_image",
+                        "message": "Empty file"
+                      }
+                    }
+                  },
+                  "bad_image": {
+                    "value": {
+                      "detail": {
+                        "error": "bad_image",
+                        "message": "Cannot read the image"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The image exceeds `MRZ_MAX_UPLOAD_BYTES` or `MRZ_MAX_IMAGE_PIXELS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "too_large": {
+                    "value": {
+                      "detail": {
+                        "error": "too_large",
+                        "message": "File is larger than 10485760 bytes"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No MRZ was found, or the request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "mrz_not_found": {
+                    "value": {
+                      "detail": {
+                        "error": "mrz_not_found",
+                        "message": "No MRZ found in the image",
+                        "attempts": 12,
+                        "elapsed_ms": 1519
+                      }
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "detail": {
+                        "error": "validation_error",
+                        "message": "Invalid request",
+                        "errors": [
+                          {
+                            "loc": [
+                              "body",
+                              "lines"
+                            ],
+                            "msg": "Field required",
+                            "type": "missing"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mrz/recognize/base64": {
+      "post": {
+        "tags": [
+          "mrz"
+        ],
+        "summary": "Recognize MRZ in an image (base64 JSON)",
+        "description": "Same as `/api/v1/mrz/recognize`, with the image sent as base64 in JSON.",
+        "operationId": "recognize_base64_api_v1_mrz_recognize_base64_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Base64Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecognitionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The image is empty, cannot be decoded, or is not valid base64",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "empty_image": {
+                    "value": {
+                      "detail": {
+                        "error": "empty_image",
+                        "message": "Empty file"
+                      }
+                    }
+                  },
+                  "bad_image": {
+                    "value": {
+                      "detail": {
+                        "error": "bad_image",
+                        "message": "Cannot read the image"
+                      }
+                    }
+                  },
+                  "bad_base64": {
+                    "value": {
+                      "detail": {
+                        "error": "bad_base64",
+                        "message": "Invalid base64"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The image exceeds `MRZ_MAX_UPLOAD_BYTES` or `MRZ_MAX_IMAGE_PIXELS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "too_large": {
+                    "value": {
+                      "detail": {
+                        "error": "too_large",
+                        "message": "File is larger than 10485760 bytes"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No MRZ was found, or the request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "mrz_not_found": {
+                    "value": {
+                      "detail": {
+                        "error": "mrz_not_found",
+                        "message": "No MRZ found in the image",
+                        "attempts": 12,
+                        "elapsed_ms": 1519
+                      }
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "detail": {
+                        "error": "validation_error",
+                        "message": "Invalid request",
+                        "errors": [
+                          {
+                            "loc": [
+                              "body",
+                              "lines"
+                            ],
+                            "msg": "Field required",
+                            "type": "missing"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mrz/parse": {
+      "post": {
+        "tags": [
+          "mrz"
+        ],
+        "summary": "Parse and validate ready MRZ lines",
+        "description": "Decode MRZ text obtained elsewhere (e.g. an NFC chip or another OCR) and check its digits.\n\nCommon OCR confusions are tolerated: letters in numeric fields are mapped to digits\nand vice versa, and the document number is corrected when exactly one fix matches\nits check digit.",
+        "operationId": "parse_api_v1_mrz_parse_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MRZResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The lines do not match any MRZ format, or the request is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "bad_mrz": {
+                    "value": {
+                      "detail": {
+                        "error": "bad_mrz",
+                        "message": "Cannot detect MRZ format: 2 lines of length [5, 5]; expected 3x30 (TD1), 2x36 (TD2) or 2x44 (TD3)"
+                      }
+                    }
+                  },
+                  "invalid_request": {
+                    "value": {
+                      "detail": {
+                        "error": "validation_error",
+                        "message": "Invalid request",
+                        "errors": [
+                          {
+                            "loc": [
+                              "body",
+                              "lines"
+                            ],
+                            "msg": "Field required",
+                            "type": "missing"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Base64Request": {
+        "properties": {
+          "image": {
+            "type": "string",
+            "title": "Image",
+            "description": "Base64-encoded JPEG/PNG/WebP/TIFF/BMP image. A data URL (`data:image/jpeg;base64,...`) is accepted.",
+            "examples": [
+              "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ..."
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "image"
+        ],
+        "title": "Base64Request"
+      },
+      "Body_recognize_upload_api_v1_mrz_recognize_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Document photo or scan: JPEG, PNG, WebP, TIFF or BMP"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_recognize_upload_api_v1_mrz_recognize_post"
+      },
+      "Correction": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field",
+            "examples": [
+              "document_number"
+            ]
+          },
+          "original": {
+            "type": "string",
+            "title": "Original",
+            "examples": [
+              "L8989O2C3"
+            ]
+          },
+          "corrected": {
+            "type": "string",
+            "title": "Corrected",
+            "examples": [
+              "L898902C3"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "original",
+          "corrected"
+        ],
+        "title": "Correction"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "empty_image",
+              "bad_image",
+              "bad_base64",
+              "too_large",
+              "mrz_not_found",
+              "bad_mrz",
+              "validation_error",
+              "tesseract_unavailable"
+            ],
+            "title": "Error",
+            "description": "Machine-readable error code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Human-readable description"
+          },
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts",
+            "description": "mrz_not_found only"
+          },
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Ms",
+            "description": "mrz_not_found only"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errors",
+            "description": "validation_error only: per-field details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error",
+          "message"
+        ],
+        "title": "ErrorDetail"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          },
+          "tesseract": {
+            "type": "string",
+            "title": "Tesseract",
+            "examples": [
+              "5.5.0"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "tesseract"
+        ],
+        "title": "Health"
+      },
+      "MRZChecks": {
+        "properties": {
+          "document_number": {
+            "type": "boolean",
+            "title": "Document Number"
+          },
+          "birth_date": {
+            "type": "boolean",
+            "title": "Birth Date"
+          },
+          "expiry_date": {
+            "type": "boolean",
+            "title": "Expiry Date"
+          },
+          "personal_number": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Number",
+            "description": "TD3 only"
+          },
+          "composite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite",
+            "description": "TD1, TD2, TD3; visas have no composite digit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "document_number",
+          "birth_date",
+          "expiry_date"
+        ],
+        "title": "MRZChecks",
+        "description": "Check digit results: true means the digit matched."
+      },
+      "MRZFields": {
+        "properties": {
+          "document_code": {
+            "type": "string",
+            "title": "Document Code",
+            "description": "Document code: P (passport), I/A/C (ID), V (visa)..."
+          },
+          "issuing_country": {
+            "type": "string",
+            "title": "Issuing Country",
+            "description": "ICAO 3-letter code of the issuing state"
+          },
+          "surname": {
+            "type": "string",
+            "title": "Surname"
+          },
+          "given_names": {
+            "type": "string",
+            "title": "Given Names",
+            "description": "Given names separated by spaces"
+          },
+          "document_number": {
+            "type": "string",
+            "title": "Document Number",
+            "description": "Document number without filler characters"
+          },
+          "nationality": {
+            "type": "string",
+            "title": "Nationality",
+            "description": "ICAO 3-letter nationality code"
+          },
+          "birth_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Date",
+            "description": "ISO 8601 date; null if the raw value is not a valid date"
+          },
+          "birth_date_raw": {
+            "type": "string",
+            "title": "Birth Date Raw",
+            "description": "Raw YYMMDD value from the MRZ"
+          },
+          "sex": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "M",
+                  "F",
+                  "X"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sex",
+            "description": "X means unspecified; null if unreadable"
+          },
+          "expiry_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry Date",
+            "description": "ISO 8601 date; null if the raw value is not a valid date"
+          },
+          "expiry_date_raw": {
+            "type": "string",
+            "title": "Expiry Date Raw",
+            "description": "Raw YYMMDD value from the MRZ"
+          },
+          "personal_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Number",
+            "description": "TD3 only"
+          },
+          "optional_data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optional Data",
+            "description": "TD2, MRV-A, MRV-B"
+          },
+          "optional_data_1": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optional Data 1",
+            "description": "TD1 only, line 1"
+          },
+          "optional_data_2": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optional Data 2",
+            "description": "TD1 only, line 2"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "document_code",
+          "issuing_country",
+          "surname",
+          "given_names",
+          "document_number",
+          "nationality",
+          "birth_date",
+          "birth_date_raw",
+          "sex",
+          "expiry_date",
+          "expiry_date_raw"
+        ],
+        "title": "MRZFields",
+        "description": "Decoded fields. Which keys are present depends on the format."
+      },
+      "MRZResult": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "TD1",
+              "TD2",
+              "TD3",
+              "MRVA",
+              "MRVB"
+            ],
+            "title": "Format"
+          },
+          "valid": {
+            "type": "boolean",
+            "title": "Valid",
+            "description": "All check digits matched. The name line has no check digit, so verify names even when valid is true."
+          },
+          "score": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "description": "Share of check digits that matched"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lines",
+            "description": "MRZ lines as read and normalized to the format length"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/MRZFields"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/MRZChecks"
+          },
+          "corrections": {
+            "items": {
+              "$ref": "#/components/schemas/Correction"
+            },
+            "type": "array",
+            "title": "Corrections",
+            "description": "Automatic fixes of OCR confusions (O/0, I/1, B/8...) accepted by a check digit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "format",
+          "valid",
+          "score",
+          "lines",
+          "fields",
+          "checks",
+          "corrections"
+        ],
+        "title": "MRZResult",
+        "examples": [
+          {
+            "checks": {
+              "birth_date": true,
+              "composite": true,
+              "document_number": true,
+              "expiry_date": true,
+              "personal_number": true
+            },
+            "corrections": [],
+            "fields": {
+              "birth_date": "1974-08-12",
+              "birth_date_raw": "740812",
+              "document_code": "P",
+              "document_number": "L898902C3",
+              "expiry_date": "2012-04-15",
+              "expiry_date_raw": "120415",
+              "given_names": "ANNA MARIA",
+              "issuing_country": "UTO",
+              "nationality": "UTO",
+              "personal_number": "ZE184226B",
+              "sex": "F",
+              "surname": "ERIKSSON"
+            },
+            "format": "TD3",
+            "lines": [
+              "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+              "L898902C36UTO7408122F1204159ZE184226B<<<<<10"
+            ],
+            "score": 1.0,
+            "valid": true
+          }
+        ]
+      },
+      "ParseRequest": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 2,
+            "title": "Lines",
+            "description": "MRZ lines, top to bottom: 3 lines of 30 chars (TD1), 2 of 36 (TD2, MRV-B) or 2 of 44 (TD3, MRV-A).",
+            "examples": [
+              [
+                "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+                "L898902C36UTO7408122F1204159ZE184226B<<<<<10"
+              ]
+            ]
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "TD1",
+                  "TD2",
+                  "TD3",
+                  "MRVA",
+                  "MRVB"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format",
+            "description": "Force a format; detected from the lines when omitted."
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "title": "ParseRequest"
+      },
+      "ROI": {
+        "properties": {
+          "x": {
+            "type": "integer",
+            "title": "X"
+          },
+          "y": {
+            "type": "integer",
+            "title": "Y"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "ROI"
+      },
+      "RecognitionMeta": {
+        "properties": {
+          "roi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ROI"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MRZ region in the (EXIF-oriented, possibly rotated) image"
+          },
+          "rotation": {
+            "type": "integer",
+            "enum": [
+              0,
+              180
+            ],
+            "title": "Rotation",
+            "description": "Rotation applied to the image to read the MRZ"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts",
+            "description": "Number of OCR passes"
+          },
+          "elapsed_ms": {
+            "type": "integer",
+            "title": "Elapsed Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "roi",
+          "rotation",
+          "attempts",
+          "elapsed_ms"
+        ],
+        "title": "RecognitionMeta"
+      },
+      "RecognitionResult": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "TD1",
+              "TD2",
+              "TD3",
+              "MRVA",
+              "MRVB"
+            ],
+            "title": "Format"
+          },
+          "valid": {
+            "type": "boolean",
+            "title": "Valid",
+            "description": "All check digits matched. The name line has no check digit, so verify names even when valid is true."
+          },
+          "score": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "description": "Share of check digits that matched"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lines",
+            "description": "MRZ lines as read and normalized to the format length"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/MRZFields"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/MRZChecks"
+          },
+          "corrections": {
+            "items": {
+              "$ref": "#/components/schemas/Correction"
+            },
+            "type": "array",
+            "title": "Corrections",
+            "description": "Automatic fixes of OCR confusions (O/0, I/1, B/8...) accepted by a check digit"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/RecognitionMeta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "format",
+          "valid",
+          "score",
+          "lines",
+          "fields",
+          "checks",
+          "corrections",
+          "meta"
+        ],
+        "title": "RecognitionResult",
+        "examples": [
+          {
+            "checks": {
+              "birth_date": true,
+              "composite": true,
+              "document_number": true,
+              "expiry_date": true,
+              "personal_number": true
+            },
+            "corrections": [],
+            "fields": {
+              "birth_date": "1974-08-12",
+              "birth_date_raw": "740812",
+              "document_code": "P",
+              "document_number": "L898902C3",
+              "expiry_date": "2012-04-15",
+              "expiry_date_raw": "120415",
+              "given_names": "ANNA MARIA",
+              "issuing_country": "UTO",
+              "nationality": "UTO",
+              "personal_number": "ZE184226B",
+              "sex": "F",
+              "surname": "ERIKSSON"
+            },
+            "format": "TD3",
+            "lines": [
+              "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+              "L898902C36UTO7408122F1204159ZE184226B<<<<<10"
+            ],
+            "meta": {
+              "attempts": 3,
+              "elapsed_ms": 327,
+              "roi": {
+                "height": 122,
+                "width": 1133,
+                "x": 16,
+                "y": 778
+              },
+              "rotation": 0
+            },
+            "score": 1.0,
+            "valid": true
+          }
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "mrz",
+      "description": "MRZ recognition and parsing"
+    },
+    {
+      "name": "service",
+      "description": "Service status"
+    }
+  ]
+}

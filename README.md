@@ -33,9 +33,19 @@ The number of uvicorn workers is set by `WEB_CONCURRENCY` (default 2).
 
 Pull requests run only `test`.
 
-Swagger UI: http://localhost:8000/docs
-
 ## API
+
+The OpenAPI 3.1 specification is committed as [`openapi.json`](openapi.json) and served
+by the running service at `/openapi.json`, with Swagger UI at `/docs` and ReDoc at `/redoc`.
+It describes every response body and error. Regenerate it after changing the API
+(a test fails if it is stale):
+
+```bash
+uv run python -m scripts.export_openapi
+```
+
+The API version in the specification is taken from `pyproject.toml`; CI refuses a
+`vX.Y.Z` tag that does not match it.
 
 | Method | Path | What it does |
 |---|---|---|
@@ -78,8 +88,16 @@ Response:
 - `corrections` lists automatic fixes of OCR confusions (`O↔0`, `I↔1`, `B↔8`, ...)
   in the document number. A fix is applied only when exactly one candidate with
   the fewest swaps matches the check digit.
-- Errors: `400 bad_image | empty_image | bad_base64`, `413 too_large`,
-  `422 mrz_not_found | bad_mrz`.
+- Every error has the same shape: `{"detail": {"error": "<code>", "message": "..."}}`.
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `empty_image`, `bad_image`, `bad_base64` | The image is empty, cannot be decoded, or is not valid base64 |
+| 413 | `too_large` | Over `MRZ_MAX_UPLOAD_BYTES` or `MRZ_MAX_IMAGE_PIXELS` |
+| 422 | `mrz_not_found` | No MRZ in the image (also returns `attempts`, `elapsed_ms`) |
+| 422 | `bad_mrz` | `/parse`: the lines match no MRZ format |
+| 422 | `validation_error` | Malformed request; `errors` lists the fields |
+| 503 | `tesseract_unavailable` | `/health`: Tesseract is not available |
 
 ## How it works
 

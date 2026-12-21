@@ -20,6 +20,7 @@ RUN uv sync --frozen --no-install-project
 COPY app ./app
 COPY tests ./tests
 COPY scripts ./scripts
+COPY openapi.json ./
 CMD ["pytest", "-q", "-p", "no:cacheprovider"]
 
 # ---------- runtime: only what the service needs ----------
