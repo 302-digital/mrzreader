@@ -64,3 +64,37 @@ def test_api_responses_are_not_cached():
 
 def test_demo_not_in_openapi():
     assert not any(p.startswith("/demo") for p in app.openapi()["paths"])
+
+
+def _locale_keys(js: str) -> dict[str, list[str]]:
+    """Top-level keys of each locale in the LOCALES table of the widget."""
+    import re
+
+    block = js[js.index("export const LOCALES"):js.index("const RTL")]
+    out: dict[str, list[str]] = {}
+    current = None
+    for line in block.splitlines():
+        m = re.match(r"^  (\w+): \{$", line)
+        if m:
+            current = out.setdefault(m.group(1), [])
+            continue
+        m = re.match(r"^    (\w+): ", line)
+        if m and current is not None:
+            current.append(m.group(1))
+    return out
+
+
+def test_widget_locales_are_complete():
+    js = client.get("/widget/mrz-scanner.js").text
+    keys = _locale_keys(js)
+    assert set(keys) == {"en", "ru", "tr", "ar"}
+    for lang, k in keys.items():
+        assert sorted(k) == sorted(keys["en"]), lang
+    assert 'const RTL = new Set(["ar"])' in js
+
+
+def test_widget_follows_page_language():
+    js = client.get("/widget/mrz-scanner.js").text
+    assert 'this.closest("[lang]")' in js and "document.documentElement.lang" in js
+    assert 'attributeFilter: ["lang"]' in js
+    assert 'primary in LOCALES ? primary : "en"' in js

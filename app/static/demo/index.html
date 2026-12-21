@@ -11,8 +11,19 @@
 </head>
 <body>
   <header class="top">
-    <h1>MRZ Reader <span>demo</span></h1>
-    <p class="privacy">Images are processed in memory and never stored. Only the decoded data is returned.</p>
+    <div class="title-row">
+      <h1>MRZ Reader <span data-i18n="demo">demo</span></h1>
+      <label class="lang">
+        <span class="visually-hidden" data-i18n="language">Language</span>
+        <select id="lang">
+          <option value="en">English</option>
+          <option value="ru">Русский</option>
+          <option value="tr">Türkçe</option>
+          <option value="ar">العربية</option>
+        </select>
+      </label>
+    </div>
+    <p class="privacy" data-i18n="privacy">Images are processed in memory and never stored. Only the decoded data is returned.</p>
   </header>
 
   <main>
@@ -32,14 +43,14 @@
       <div class="mrz-lines" id="lines"></div>
       <p class="corrections" id="corrections" hidden></p>
       <div class="result-actions">
-        <button type="button" id="copy">Copy JSON</button>
-        <button type="button" id="clear">Clear</button>
+        <button type="button" id="copy" data-i18n="copy">Copy JSON</button>
+        <button type="button" id="clear" data-i18n="clear">Clear</button>
       </div>
     </section>
   </main>
 
   <footer>
-    <a href="../docs">API docs</a> · <a href="../openapi.json">OpenAPI</a>
+    <a href="../docs" data-i18n="apiDocs">API docs</a> · <a href="../openapi.json">OpenAPI</a>
   </footer>
 </body>
 </html>

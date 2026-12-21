@@ -74,11 +74,13 @@ pages on any domain can load it as a module. You can also serve it from your own
 | `no-upload` | Hide the "Upload image" button |
 | `credentials` | `fetch` credentials mode: `same-origin` (default), `include`, `omit` |
 | `max-attempts` | Auto-scan attempts before giving up (default 30) |
+| `lang` | UI language; see [Languages](#languages) |
 
 | Property / method | |
 |---|---|
 | `headers` | Object, or (async) function returning one, added to each request (e.g. a CSRF token) |
-| `texts` | Overrides for any UI string, e.g. to translate the interface |
+| `texts` | Overrides for any UI string, merged over the current language |
+| `language` | Read-only: the language in use (`en`, `ru`, `tr`, `ar`) |
 | `start()`, `stop()` | Turn the camera on and off |
 | `scan()`, `scanFile(file)` | Recognize one camera frame or an image; resolve to the result or `null` |
 | `reset()` | Clear the status line |
@@ -89,6 +91,30 @@ pages on any domain can load it as a module. You can also serve it from your own
 | `mrz-error` | `{ status, error, message }` |
 | `mrz-camera` | `{ state: "started" \| "stopped" \| "error", error? }` |
 
+### Languages
+
+The widget speaks English, Russian, Turkish and Arabic. It picks the language from the
+nearest `lang` attribute: the element itself, then its ancestors, then `<html lang>`.
+Only the primary subtag counts (`ru-RU` → `ru`), and any other language falls back to
+English. It follows changes at runtime, so an app that switches `<html lang>` switches the
+scanner too. Arabic turns the controls right-to-left; the guide frame and the MRZ stay
+left-to-right.
+
+```html
+<html lang="tr">                              <!-- the scanner is in Turkish -->
+<mrz-scanner lang="ar"></mrz-scanner>         <!-- this one is in Arabic regardless -->
+```
+
+To change some strings, or to add a language, set `texts`; keys missing from it come from
+the current language (see `LOCALES.en` in the script for the full list):
+
+```js
+scanner.texts = { scan: "Scan passport", errors: { rate_limited: "Slow down a little" } };
+```
+
+Server error codes (`too_large`, `rate_limited`, ...) are shown in the widget's language;
+unknown codes show the server's message.
+
 Theme it with CSS custom properties (`--mrz-accent`, `--mrz-ok`, `--mrz-warn`, `--mrz-error`,
 `--mrz-text`, `--mrz-muted`, `--mrz-surface`, `--mrz-border`, `--mrz-radius`,
 `--mrz-aspect-ratio`) or `::part(viewfinder | guide | band | controls | button | status)`.
@@ -98,7 +124,7 @@ camera permission must also be granted by the native app.
 
 ## Demo page
 
-http://localhost:8000/demo/ is the same component with a result table: every field, which
+http://localhost:8000/demo/ (add `?lang=ru`, `tr` or `ar`) is the same component with a result table: every field, which
 check digits matched and any OCR corrections. It loads nothing from other origins and is
 served with a strict Content Security Policy.
 

@@ -17,11 +17,16 @@
 //   no-upload        hide the "Upload image" button.
 //   credentials      fetch credentials mode: "same-origin" (default), "include", "omit".
 //   max-attempts     auto-scan attempts before giving up (default 30).
+//   lang             UI language. Without it the nearest ancestor's `lang` (usually
+//                    <html lang>) is used; English if that language is not available.
+//                    Arabic switches the controls to right-to-left.
 //
 // Properties
 //   headers          object, or (async) function returning one, sent with every request
 //                    (e.g. a CSRF token).
-//   texts            object overriding any UI string (see DEFAULT_TEXTS).
+//   texts            object overriding any UI string (see LOCALES.en); merged over the
+//                    strings of the current language.
+//   language         read-only: the language in use ("en", "ru", "tr", "ar").
 //
 // Methods
 //   start(), stop(), scan(), scanFile(file), reset()
@@ -49,41 +54,198 @@ const MODES = {
   },
 };
 
-export const DEFAULT_TEXTS = {
-  passport: "Passport",
-  id: "ID card (back)",
-  documentType: "Document type",
-  hint: "Fit the document into the frame with the machine-readable lines in the highlighted band",
-  band: "Align the MRZ lines here",
-  startCamera: "Start camera",
-  dropHere: "or drop an image here",
-  scan: "Scan",
-  autoScan: "Auto-scan",
-  upload: "Upload image",
-  cameraReady: "Camera ready",
-  recognizing: "Recognizing…",
-  waitingCamera: "Waiting for the camera…",
-  attempt: "Auto-scan: attempt {i} of {n}…",
-  autoStopped: "Auto-scan stopped. Adjust the document and try again.",
-  allMatch: "All check digits match",
-  someFail: "Read, but some check digits do not match: verify the fields",
-  notFound: "No MRZ found.",
-  noCameraApi: "Camera is not available here (it needs HTTPS or localhost). Upload an image instead.",
-  cameraDenied: "Camera access was denied. Allow it in the browser, or upload an image.",
-  cameraMissing: "No camera found on this device. Upload an image instead.",
-  cameraBusy: "The camera is busy in another app. Close it and try again.",
-  cameraFailed: "Cannot start the camera: {message}",
-  startFirst: "Start the camera first",
-  notImage: "Please choose an image file",
-  networkError: "Network error: {message}",
-  requestFailed: "Request failed (HTTP {status})",
-  tips: [
-    "Move closer so the MRZ fills the highlighted band",
-    "Tilt the document slightly to remove glare",
-    "Hold the camera parallel to the document",
-    "Make sure the lines are in focus and well lit",
-  ],
+// UI strings. The language is taken from the nearest `lang` attribute (the element
+// itself, an ancestor or <html>); unknown languages fall back to English.
+export const LOCALES = {
+  en: {
+    passport: "Passport",
+    id: "ID card (back)",
+    documentType: "Document type",
+    hint: "Fit the document into the frame with the machine-readable lines in the highlighted band",
+    band: "Align the MRZ lines here",
+    startCamera: "Start camera",
+    dropHere: "or drop an image here",
+    scan: "Scan",
+    autoScan: "Auto-scan",
+    upload: "Upload image",
+    cameraReady: "Camera ready",
+    recognizing: "Recognizing…",
+    waitingCamera: "Waiting for the camera…",
+    attempt: "Auto-scan: attempt {i} of {n}…",
+    autoStopped: "Auto-scan stopped. Adjust the document and try again.",
+    allMatch: "All check digits match",
+    someFail: "Read, but some check digits do not match: verify the fields",
+    notFound: "No MRZ found.",
+    noCameraApi: "Camera is not available here (it needs HTTPS or localhost). Upload an image instead.",
+    cameraDenied: "Camera access was denied. Allow it in the browser, or upload an image.",
+    cameraMissing: "No camera found on this device. Upload an image instead.",
+    cameraBusy: "The camera is busy in another app. Close it and try again.",
+    cameraFailed: "Cannot start the camera: {message}",
+    startFirst: "Start the camera first",
+    notImage: "Please choose an image file",
+    networkError: "Network error: {message}",
+    requestFailed: "Request failed (HTTP {status})",
+    tips: [
+      "Move closer so the MRZ fills the highlighted band",
+      "Tilt the document slightly to remove glare",
+      "Hold the camera parallel to the document",
+      "Make sure the lines are in focus and well lit",
+    ],
+    errors: {
+      empty_image: "The file is empty",
+      bad_image: "Cannot read the image",
+      bad_base64: "Invalid image data",
+      too_large: "The image is too large",
+      validation_error: "Invalid request",
+      tesseract_unavailable: "Recognition is unavailable, please try again later",
+      upstream_unavailable: "Recognition is unavailable, please try again later",
+      rate_limited: "Too many attempts, please wait a moment",
+      unauthorized: "Please sign in first",
+    },
+  },
+  ru: {
+    passport: "Паспорт",
+    id: "ID-карта (оборот)",
+    documentType: "Тип документа",
+    hint: "Поместите документ в рамку так, чтобы машиночитаемые строки попали в выделенную полосу",
+    band: "Совместите строки MRZ здесь",
+    startCamera: "Включить камеру",
+    dropHere: "или перетащите изображение сюда",
+    scan: "Сканировать",
+    autoScan: "Автоскан",
+    upload: "Загрузить фото",
+    cameraReady: "Камера готова",
+    recognizing: "Распознаём…",
+    waitingCamera: "Ждём камеру…",
+    attempt: "Автоскан: попытка {i} из {n}…",
+    autoStopped: "Автоскан остановлен. Поправьте документ и попробуйте ещё раз.",
+    allMatch: "Все контрольные цифры сошлись",
+    someFail: "Прочитано, но часть контрольных цифр не сошлась: проверьте поля",
+    notFound: "MRZ не найдена.",
+    noCameraApi: "Камера здесь недоступна (нужен HTTPS или localhost). Загрузите изображение.",
+    cameraDenied: "Доступ к камере запрещён. Разрешите его в браузере или загрузите изображение.",
+    cameraMissing: "Камера не найдена. Загрузите изображение.",
+    cameraBusy: "Камера занята другим приложением. Закройте его и попробуйте ещё раз.",
+    cameraFailed: "Не удалось включить камеру: {message}",
+    startFirst: "Сначала включите камеру",
+    notImage: "Выберите файл изображения",
+    networkError: "Ошибка сети: {message}",
+    requestFailed: "Ошибка запроса (HTTP {status})",
+    tips: [
+      "Поднесите ближе, чтобы MRZ заполнила выделенную полосу",
+      "Слегка наклоните документ, чтобы убрать блики",
+      "Держите камеру параллельно документу",
+      "Проверьте, что строки в фокусе и хорошо освещены",
+    ],
+    errors: {
+      empty_image: "Файл пустой",
+      bad_image: "Не удалось прочитать изображение",
+      bad_base64: "Некорректные данные изображения",
+      too_large: "Изображение слишком большое",
+      validation_error: "Некорректный запрос",
+      tesseract_unavailable: "Распознавание недоступно, попробуйте позже",
+      upstream_unavailable: "Распознавание недоступно, попробуйте позже",
+      rate_limited: "Слишком много попыток, подождите немного",
+      unauthorized: "Сначала войдите в систему",
+    },
+  },
+  tr: {
+    passport: "Pasaport",
+    id: "Kimlik kartı (arka yüz)",
+    documentType: "Belge türü",
+    hint: "Belgeyi çerçeveye yerleştirin; makinece okunabilir satırlar vurgulanan şeride gelsin",
+    band: "MRZ satırlarını buraya hizalayın",
+    startCamera: "Kamerayı başlat",
+    dropHere: "veya bir görseli buraya bırakın",
+    scan: "Tara",
+    autoScan: "Otomatik tarama",
+    upload: "Görsel yükle",
+    cameraReady: "Kamera hazır",
+    recognizing: "Okunuyor…",
+    waitingCamera: "Kamera bekleniyor…",
+    attempt: "Otomatik tarama: deneme {i}/{n}…",
+    autoStopped: "Otomatik tarama durdu. Belgeyi düzeltip tekrar deneyin.",
+    allMatch: "Tüm kontrol haneleri eşleşiyor",
+    someFail: "Okundu, ancak bazı kontrol haneleri eşleşmiyor: alanları kontrol edin",
+    notFound: "MRZ bulunamadı.",
+    noCameraApi: "Kamera burada kullanılamıyor (HTTPS veya localhost gerekir). Bunun yerine bir görsel yükleyin.",
+    cameraDenied: "Kamera erişimi reddedildi. Tarayıcıda izin verin veya bir görsel yükleyin.",
+    cameraMissing: "Bu cihazda kamera bulunamadı. Bunun yerine bir görsel yükleyin.",
+    cameraBusy: "Kamera başka bir uygulama tarafından kullanılıyor. Uygulamayı kapatıp tekrar deneyin.",
+    cameraFailed: "Kamera başlatılamadı: {message}",
+    startFirst: "Önce kamerayı başlatın",
+    notImage: "Lütfen bir görsel dosyası seçin",
+    networkError: "Ağ hatası: {message}",
+    requestFailed: "İstek başarısız oldu (HTTP {status})",
+    tips: [
+      "MRZ vurgulanan şeridi dolduracak kadar yaklaşın",
+      "Parlamayı gidermek için belgeyi hafifçe eğin",
+      "Kamerayı belgeye paralel tutun",
+      "Satırların net ve iyi aydınlatılmış olduğundan emin olun",
+    ],
+    errors: {
+      empty_image: "Dosya boş",
+      bad_image: "Görsel okunamadı",
+      bad_base64: "Geçersiz görsel verisi",
+      too_large: "Görsel çok büyük",
+      validation_error: "Geçersiz istek",
+      tesseract_unavailable: "Tanıma şu anda kullanılamıyor, lütfen daha sonra tekrar deneyin",
+      upstream_unavailable: "Tanıma şu anda kullanılamıyor, lütfen daha sonra tekrar deneyin",
+      rate_limited: "Çok fazla deneme, lütfen biraz bekleyin",
+      unauthorized: "Lütfen önce giriş yapın",
+    },
+  },
+  ar: {
+    passport: "جواز السفر",
+    id: "بطاقة الهوية (الوجه الخلفي)",
+    documentType: "نوع المستند",
+    hint: "ضع المستند داخل الإطار بحيث تقع الأسطر المقروءة آليًا في الشريط المميَّز",
+    band: "حاذِ أسطر MRZ هنا",
+    startCamera: "تشغيل الكاميرا",
+    dropHere: "أو أفلِت صورة هنا",
+    scan: "مسح ضوئي",
+    autoScan: "مسح تلقائي",
+    upload: "تحميل صورة",
+    cameraReady: "الكاميرا جاهزة",
+    recognizing: "جارٍ التعرّف…",
+    waitingCamera: "بانتظار الكاميرا…",
+    attempt: "المسح التلقائي: المحاولة {i} من {n}…",
+    autoStopped: "توقّف المسح التلقائي. عدّل وضع المستند وحاول مرة أخرى.",
+    allMatch: "جميع أرقام التحقق مطابقة",
+    someFail: "تمت القراءة، لكن بعض أرقام التحقق غير مطابقة: راجِع الحقول",
+    notFound: "لم يتم العثور على MRZ.",
+    noCameraApi: "الكاميرا غير متاحة هنا (تتطلب HTTPS أو localhost). حمّل صورة بدلًا من ذلك.",
+    cameraDenied: "تم رفض الوصول إلى الكاميرا. اسمح به في المتصفح أو حمّل صورة.",
+    cameraMissing: "لم يتم العثور على كاميرا في هذا الجهاز. حمّل صورة بدلًا من ذلك.",
+    cameraBusy: "الكاميرا مستخدمة من تطبيق آخر. أغلقه وحاول مرة أخرى.",
+    cameraFailed: "تعذّر تشغيل الكاميرا: {message}",
+    startFirst: "شغّل الكاميرا أولًا",
+    notImage: "يُرجى اختيار ملف صورة",
+    networkError: "خطأ في الشبكة: {message}",
+    requestFailed: "فشل الطلب (HTTP {status})",
+    tips: [
+      "اقترب حتى يملأ MRZ الشريط المميَّز",
+      "أمِل المستند قليلًا لإزالة الانعكاس",
+      "أمسك الكاميرا موازية للمستند",
+      "تأكّد من أن الأسطر واضحة وجيدة الإضاءة",
+    ],
+    errors: {
+      empty_image: "الملف فارغ",
+      bad_image: "تعذّرت قراءة الصورة",
+      bad_base64: "بيانات الصورة غير صالحة",
+      too_large: "الصورة كبيرة جدًا",
+      validation_error: "طلب غير صالح",
+      tesseract_unavailable: "التعرّف غير متاح حاليًا، يُرجى المحاولة لاحقًا",
+      upstream_unavailable: "التعرّف غير متاح حاليًا، يُرجى المحاولة لاحقًا",
+      rate_limited: "محاولات كثيرة جدًا، يُرجى الانتظار قليلًا",
+      unauthorized: "يُرجى تسجيل الدخول أولًا",
+    },
+  },
 };
+
+const RTL = new Set(["ar"]);
+
+export const DEFAULT_TEXTS = LOCALES.en;
 
 const MAX_SIDE = 2000;
 const AUTO_PAUSE_MS = 350;
@@ -147,6 +309,7 @@ button:focus-visible, .file input:focus-visible + span, input[type=checkbox]:foc
 video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
 .guide {
+  direction: ltr;
   position: absolute; left: 50%; top: 50%;
   transform: translate(-50%, -50%);
   width: min(88cqw, 74cqh * var(--ar));
@@ -228,6 +391,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cov
 .file[hidden] { display: none; }
 .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .file span { display: inline-block; }
+.root[dir="rtl"] .toggle input { margin: 0; }
 .status { min-height: 1.45em; margin: 10px 2px 0; color: var(--mrz-muted); font-size: 13px; }
 .status.error { color: var(--mrz-error); }
 
@@ -235,6 +399,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cov
 `;
 
 const TEMPLATE = `
+<div class="root">
 <div class="modes" role="radiogroup">
   <button type="button" role="radio" data-mode="passport"></button>
   <button type="button" role="radio" data-mode="id"></button>
@@ -262,6 +427,7 @@ const TEMPLATE = `
   <label class="file"><input type="file" accept="image/*"><span part="button"></span></label>
 </div>
 <p class="status" part="status" role="status" aria-live="polite"></p>
+</div>
 `;
 
 let sheet = null;
@@ -280,13 +446,16 @@ function styles(root) {
 const fmt = (s, vars) => s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
 
 export class MRZScanner extends HTMLElement {
-  static observedAttributes = ["document", "no-upload"];
+  static observedAttributes = ["document", "no-upload", "lang"];
 
   #stream = null;
   #busy = false;
   #autoRun = 0;
   #tip = 0;
-  #texts = DEFAULT_TEXTS;
+  #texts = LOCALES.en;
+  #overrides = {};
+  #language = "en";
+  #langObserver = null;
   #el = {};
   headers = {};
 
@@ -301,7 +470,7 @@ export class MRZScanner extends HTMLElement {
       sample: q(".sample"), bandLabel: q(".band-label"), hint: q(".hint"), idle: q(".idle"),
       start: q(".start"), drop: q(".drop"), flash: q(".flash"), scan: q(".scan"), auto: q(".auto"),
       autoLabel: q(".auto-label"), fileLabel: q(".file"), file: q(".file input"),
-      upload: q(".file span"), status: q(".status"),
+      upload: q(".file span"), status: q(".status"), root: q(".root"),
     };
     this.#bind();
     this.#renderTexts();
@@ -310,11 +479,17 @@ export class MRZScanner extends HTMLElement {
 
   connectedCallback() {
     document.addEventListener("visibilitychange", this.#onVisibility);
+    // Follow language switches anywhere above (SPAs usually change <html lang>).
+    this.#langObserver = new MutationObserver(() => this.#applyLanguage());
+    this.#langObserver.observe(document.documentElement,
+      { attributes: true, attributeFilter: ["lang"], subtree: true });
+    this.#applyLanguage();
     if (this.hasAttribute("autostart")) this.start();
   }
 
   disconnectedCallback() {
     document.removeEventListener("visibilitychange", this.#onVisibility);
+    this.#langObserver?.disconnect();
     this.stop();
   }
 
@@ -325,14 +500,18 @@ export class MRZScanner extends HTMLElement {
       this.#setMode(mode in MODES ? mode : "passport");
     } else if (name === "no-upload") {
       this.#el.fileLabel.hidden = this.hasAttribute("no-upload");
+    } else if (name === "lang" && this.isConnected) {
+      this.#applyLanguage();
     }
   }
 
   get texts() { return this.#texts; }
   set texts(value) {
-    this.#texts = { ...DEFAULT_TEXTS, ...(value || {}) };
-    this.#renderTexts();
+    this.#overrides = value || {};
+    this.#applyLanguage();
   }
+
+  get language() { return this.#language; }
 
   get endpoint() { return this.getAttribute("endpoint") || DEFAULT_ENDPOINT; }
   set endpoint(value) { this.setAttribute("endpoint", value); }
@@ -456,6 +635,27 @@ export class MRZScanner extends HTMLElement {
 
   #onVisibility = () => { if (document.hidden) this.stop(); };
 
+  #detectLanguage() {
+    const tag = this.closest("[lang]")?.getAttribute("lang") || document.documentElement.lang || "";
+    const primary = tag.trim().toLowerCase().split(/[-_]/)[0];
+    return primary in LOCALES ? primary : "en";
+  }
+
+  #applyLanguage() {
+    const lang = this.#detectLanguage();
+    const base = LOCALES[lang], own = this.#overrides;
+    this.#language = lang;
+    this.#texts = { ...base, ...own, errors: { ...base.errors, ...(own.errors || {}) } };
+    const root = this.#el.root;
+    root.lang = lang;
+    root.dir = this.getAttribute("dir") || (RTL.has(lang) ? "rtl" : "ltr");
+    this.#el.bandLabel.dir = root.dir;   // the guide itself stays left-to-right
+    this.#renderTexts();
+    if (!this.#el.status.classList.contains("error")) {
+      this.#status(this.#stream ? this.#texts.cameraReady : "");
+    }
+  }
+
   #renderTexts() {
     const t = this.#texts, el = this.#el;
     el.modes.setAttribute("aria-label", t.documentType);
@@ -576,7 +776,7 @@ export class MRZScanner extends HTMLElement {
       this.#hint(tip, true);
       if (!quiet) this.#status(`${t.notFound} ${tip}`, true);
     } else {
-      this.#status(err.message || fmt(t.requestFailed, { status }), true);
+      this.#status(t.errors[err.error] || err.message || fmt(t.requestFailed, { status }), true);
     }
     if (!quiet || err.error !== "mrz_not_found") {
       this.#emit("mrz-error", { status, error: err.error || "http_error", message: err.message || "" });
