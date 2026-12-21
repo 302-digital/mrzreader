@@ -1,0 +1,396 @@
+"""Разбор MRZ по ICAO 9303: TD1, TD2, TD3, визы MRV-A / MRV-B.
+
+Модуль не зависит от OCR: на вход — строки MRZ, на выход — поля,
+результаты проверки контрольных цифр и список автоисправлений.
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+from dataclasses import dataclass, field
+from datetime import date
+
+ALLOWED = re.compile(r"[^A-Z0-9<]")
+
+# Типичные путаницы OCR в шрифте OCR-B
+TO_DIGIT = {"O": "0", "Q": "0", "D": "0", "U": "0", "I": "1", "L": "1", "Z": "2",
+            "S": "5", "B": "8", "G": "6", "T": "7"}
+TO_ALPHA = {"0": "O", "1": "I", "2": "Z", "5": "S", "8": "B", "6": "G"}
+AMBIGUOUS = {"O": "0", "0": "O", "I": "1", "1": "I", "B": "8", "8": "B",
+             "S": "5", "5": "S", "Z": "2", "2": "Z", "G": "6", "6": "G"}
+
+FORMATS = {
+    "TD1": (3, 30),
+    "TD2": (2, 36),
+    "TD3": (2, 44),
+    "MRVA": (2, 44),
+    "MRVB": (2, 36),
+}
+
+
+def char_value(c: str) -> int:
+    if c.isdigit():
+        return int(c)
+    if "A" <= c <= "Z":
+        return ord(c) - ord("A") + 10
+    return 0  # '<' и всё прочее
+
+
+def check_digit(data: str) -> str:
+    weights = (7, 3, 1)
+    return str(sum(char_value(c) * weights[i % 3] for i, c in enumerate(data)) % 10)
+
+
+def is_valid(data: str, cd: str) -> bool:
+    # Пустое поле (только '<') с контрольной цифрой '<' или '0' считается валидным
+    if cd == "<":
+        return set(data) <= {"<"}
+    return check_digit(data) == cd
+
+
+def clean_line(line: str) -> str:
+    line = line.upper().replace(" ", "")
+    line = line.replace("«", "<<").replace("‹", "<").replace("€", "<")
+    return ALLOWED.sub("", line)
+
+
+def _fix(s: str, mapping: dict[str, str]) -> str:
+    return "".join(mapping.get(c, c) for c in s)
+
+
+def _num(s: str) -> str:
+    return _fix(s, TO_DIGIT)
+
+
+def _alpha(s: str) -> str:
+    return _fix(s, TO_ALPHA)
+
+
+def parse_date(yymmdd: str, kind: str, today: date | None = None) -> str | None:
+    if not re.fullmatch(r"\d{6}", yymmdd):
+        return None
+    today = today or date.today()
+    yy, mm, dd = int(yymmdd[:2]), int(yymmdd[2:4]), int(yymmdd[4:6])
+    if kind == "birth":
+        # дата рождения не может быть в будущем
+        year = 2000 + yy if 2000 + yy <= today.year else 1900 + yy
+    else:
+        # срок действия: ближайший век, не дальше +50 лет
+        year = 2000 + yy if 2000 + yy <= today.year + 50 else 1900 + yy
+    try:
+        return date(year, mm, dd).isoformat()
+    except ValueError:
+        return None
+
+
+def parse_name(s: str) -> tuple[str, str]:
+    s = _alpha(s).rstrip("<")
+    surname, _, given = s.partition("<<")
+    return surname.replace("<", " ").strip(), given.replace("<", " ").strip()
+
+
+def _strip(s: str) -> str:
+    return s.replace("<", " ").strip()
+
+
+@dataclass
+class Correction:
+    field: str
+    original: str
+    corrected: str
+
+
+@dataclass
+class MRZResult:
+    format: str
+    lines: list[str]
+    fields: dict[str, str | None]
+    checks: dict[str, bool]
+    corrections: list[Correction] = field(default_factory=list)
+
+    @property
+    def valid(self) -> bool:
+        return bool(self.checks) and all(self.checks.values())
+
+    @property
+    def score(self) -> float:
+        if not self.checks:
+            return 0.0
+        return sum(self.checks.values()) / len(self.checks)
+
+    def to_dict(self) -> dict:
+        return {
+            "format": self.format,
+            "valid": self.valid,
+            "score": round(self.score, 3),
+            "lines": self.lines,
+            "fields": self.fields,
+            "checks": self.checks,
+            "corrections": [c.__dict__ for c in self.corrections],
+        }
+
+
+def correct_alnum(value: str, cd: str, name: str, corrections: list[Correction]) -> str:
+    """Подбор замены неоднозначных символов (O/0, I/1, ...) под контрольную цифру.
+
+    Принимается только единственный вариант с минимальным числом замен,
+    иначе значение остаётся как есть.
+    """
+    if not cd.isdigit() or is_valid(value, cd):
+        return value
+    positions = [i for i, c in enumerate(value) if c in AMBIGUOUS]
+    if len(positions) > 8:
+        return value
+    for n in range(1, len(positions) + 1):
+        found = []
+        for combo in itertools.combinations(positions, n):
+            chars = list(value)
+            for i in combo:
+                chars[i] = AMBIGUOUS[chars[i]]
+            cand = "".join(chars)
+            if is_valid(cand, cd):
+                found.append(cand)
+        if len(found) == 1:
+            corrections.append(Correction(name, value, found[0]))
+            return found[0]
+        if found:  # несколько равновероятных вариантов — не угадываем
+            return value
+    return value
+
+
+def _common_tail(fields: dict, checks: dict, corrections: list[Correction], line: str):
+    """Вторая строка TD2/TD3/MRV — общая структура."""
+    doc = line[0:9]
+    doc_cd = _num(line[9])
+    doc = correct_alnum(doc, doc_cd, "document_number", corrections)
+    dob, dob_cd = _num(line[13:19]), _num(line[19])
+    exp, exp_cd = _num(line[21:27]), _num(line[27])
+
+    fields.update(
+        document_number=_strip(doc),
+        nationality=_strip(_alpha(line[10:13])),
+        birth_date=parse_date(dob, "birth"),
+        birth_date_raw=dob,
+        sex=_sex(line[20]),
+        expiry_date=parse_date(exp, "expiry"),
+        expiry_date_raw=exp,
+    )
+    checks["document_number"] = is_valid(doc, doc_cd)
+    checks["birth_date"] = is_valid(dob, dob_cd)
+    checks["expiry_date"] = is_valid(exp, exp_cd)
+    return doc, doc_cd, dob, dob_cd, exp, exp_cd
+
+
+def _sex(c: str) -> str | None:
+    c = {"H": "M", "P": "F", "K": "<"}.get(c, c)
+    return {"M": "M", "F": "F"}.get(c, "X" if c in "<X" else None)
+
+
+def parse_td3(l1: str, l2: str, visa: bool = False) -> MRZResult:
+    fields: dict = {}
+    checks: dict = {}
+    corr: list[Correction] = []
+    surname, given = parse_name(l1[5:44])
+    fields.update(
+        document_code=_strip(_alpha(l1[0:2])),
+        issuing_country=_strip(_alpha(l1[2:5])),
+        surname=surname,
+        given_names=given,
+    )
+    doc, doc_cd, dob, dob_cd, exp, exp_cd = _common_tail(fields, checks, corr, l2)
+    if visa:
+        fields["optional_data"] = _strip(l2[28:44])
+        fmt = "MRVA"
+    else:
+        pn, pn_cd = l2[28:42], _num(l2[42])
+        comp_cd = _num(l2[43])
+        fields["personal_number"] = _strip(pn)
+        checks["personal_number"] = is_valid(pn, pn_cd) or (set(pn) <= {"<"} and pn_cd in "<0")
+        composite = doc + doc_cd + dob + dob_cd + exp + exp_cd + pn + pn_cd
+        checks["composite"] = is_valid(composite, comp_cd)
+        fmt = "TD3"
+    return MRZResult(fmt, [l1, l2], fields, checks, corr)
+
+
+def parse_td2(l1: str, l2: str, visa: bool = False) -> MRZResult:
+    fields: dict = {}
+    checks: dict = {}
+    corr: list[Correction] = []
+    surname, given = parse_name(l1[5:36])
+    fields.update(
+        document_code=_strip(_alpha(l1[0:2])),
+        issuing_country=_strip(_alpha(l1[2:5])),
+        surname=surname,
+        given_names=given,
+    )
+    doc, doc_cd, dob, dob_cd, exp, exp_cd = _common_tail(fields, checks, corr, l2)
+    if visa:
+        fields["optional_data"] = _strip(l2[28:36])
+        fmt = "MRVB"
+    else:
+        opt = l2[28:35]
+        fields["optional_data"] = _strip(opt)
+        composite = doc + doc_cd + dob + dob_cd + exp + exp_cd + opt
+        checks["composite"] = is_valid(composite, _num(l2[35]))
+        fmt = "TD2"
+    return MRZResult(fmt, [l1, l2], fields, checks, corr)
+
+
+def parse_td1(l1: str, l2: str, l3: str) -> MRZResult:
+    fields: dict = {}
+    checks: dict = {}
+    corr: list[Correction] = []
+    doc, doc_cd, opt1 = l1[5:14], l1[14], l1[15:30]
+    if doc_cd == "<" and opt1.strip("<"):
+        # Длинный номер документа: продолжение в optional data 1,
+        # последняя значащая цифра — контрольная (ICAO 9303-5, 4.2.4)
+        ext = opt1.split("<", 1)[0]
+        full_doc, doc_cd = doc + ext[:-1], ext[-1:]
+        doc_ok = is_valid(full_doc, doc_cd)
+        doc_value, opt1_value = full_doc, opt1[len(ext):]
+    else:
+        doc_cd = _num(doc_cd)
+        doc = correct_alnum(doc, doc_cd, "document_number", corr)
+        doc_ok = is_valid(doc, doc_cd)
+        doc_value, opt1_value = doc, opt1
+
+    dob, dob_cd = _num(l2[0:6]), _num(l2[6])
+    exp, exp_cd = _num(l2[8:14]), _num(l2[14])
+    opt2 = l2[18:29]
+    surname, given = parse_name(l3)
+    fields.update(
+        document_code=_strip(_alpha(l1[0:2])),
+        issuing_country=_strip(_alpha(l1[2:5])),
+        document_number=_strip(doc_value),
+        optional_data_1=_strip(opt1_value),
+        birth_date=parse_date(dob, "birth"),
+        birth_date_raw=dob,
+        sex=_sex(l2[7]),
+        expiry_date=parse_date(exp, "expiry"),
+        expiry_date_raw=exp,
+        nationality=_strip(_alpha(l2[15:18])),
+        optional_data_2=_strip(opt2),
+        surname=surname,
+        given_names=given,
+    )
+    checks["document_number"] = doc_ok
+    checks["birth_date"] = is_valid(dob, dob_cd)
+    checks["expiry_date"] = is_valid(exp, exp_cd)
+    # в composite входит исходная зона l1[5:30] (с учётом автоисправления номера)
+    l1_zone = (doc if l1[14] != "<" else l1[5:14]) + l1[14:30]
+    composite = l1_zone + dob + dob_cd + exp + exp_cd + opt2
+    checks["composite"] = is_valid(composite, _num(l2[29]))
+    return MRZResult("TD1", [l1, l2, l3], fields, checks, corr)
+
+
+def _fit(line: str, length: int) -> str:
+    return line[:length].ljust(length, "<")
+
+
+def parse_lines(lines: list[str], fmt: str | None = None) -> MRZResult:
+    """Разобрать уже выделенные строки MRZ. Формат определяется автоматически."""
+    lines = [clean_line(x) for x in lines if clean_line(x)]
+    if fmt is None:
+        fmt = guess_format(lines)
+    if fmt is None:
+        raise ValueError(
+            f"Не удалось определить формат MRZ: {len(lines)} строк длиной "
+            f"{[len(x) for x in lines]}; ожидается 3x30 (TD1), 2x36 (TD2) или 2x44 (TD3)"
+        )
+    n, length = FORMATS[fmt]
+    if len(lines) != n:
+        raise ValueError(f"Формат {fmt} требует {n} строк, получено {len(lines)}")
+    fitted = [_fit(x, length) for x in lines]
+    res = _dispatch(fitted, fmt)
+    if not res.valid:
+        # OCR часто ошибается в числе '<' внутри строки данных, сдвигая хвост
+        # с контрольными цифрами. Пробуем выровнять хвост по правому краю.
+        data_idx = 1  # строка с composite: вторая во всех форматах
+        head = DATA_HEAD[fmt]
+        raw = lines[data_idx]
+        tail = raw[head:].rstrip("<")
+        if tail:
+            alt = list(fitted)
+            alt[data_idx] = (raw[:head] + tail.rjust(length - head, "<"))[:length]
+            alt_res = _dispatch(alt, fmt)
+            if alt_res.score > res.score:
+                res = alt_res
+    return res
+
+
+# длина неизменной «головы» строки данных до хвоста с fillers
+DATA_HEAD = {"TD1": 18, "TD2": 28, "TD3": 28, "MRVA": 28, "MRVB": 28}
+NAME_LINE = {"TD1": 2, "TD2": 0, "TD3": 0, "MRVA": 0, "MRVB": 0}
+
+
+def _dispatch(lines: list[str], fmt: str) -> MRZResult:
+    if fmt == "TD1":
+        return parse_td1(*lines)
+    if fmt in ("TD3", "MRVA"):
+        return parse_td3(*lines, visa=fmt == "MRVA")
+    return parse_td2(*lines, visa=fmt == "MRVB")
+
+
+def merge_results(results: list[MRZResult]) -> MRZResult:
+    """Объединить несколько прочтений одной MRZ.
+
+    Строки с данными защищены контрольными цифрами — берём лучшее прочтение.
+    Строку с именем контрольные цифры не защищают, поэтому голосуем
+    посимвольно по всем прочтениям того же формата.
+    """
+    best = max(results, key=lambda r: (r.valid, r.score))
+    same = [r for r in results if r.format == best.format]
+    if len(same) < 3:
+        return best
+    idx = NAME_LINE[best.format]
+    voted = []
+    for pos, own in enumerate(best.lines[idx]):
+        counts: dict[str, int] = {}
+        for r in same:
+            c = r.lines[idx][pos]
+            counts[c] = counts.get(c, 0) + 1
+        top = max(counts.values())
+        voted.append(own if counts[own] == top else max(counts, key=counts.get))
+    lines = list(best.lines)
+    lines[idx] = "".join(voted)
+    if lines == best.lines:
+        return best
+    merged = _dispatch(lines, best.format)
+    merged.corrections = best.corrections
+    return merged
+
+
+def guess_format(lines: list[str]) -> str | None:
+    """Формат определяется по строке с данными: строки с именем часто
+    приходят из OCR с недосчитанными '<' в хвосте, поэтому их длине не верим."""
+    lens = [len(x) for x in lines]
+    if len(lines) == 3 and 27 <= lens[1] <= 33 and max(lens) <= 33 and min(lens) >= 10:
+        return "TD1"
+    if len(lines) == 2 and lens[0] >= 10 and lens[0] <= lens[1] + 3:
+        visa = lines[0][:1] == "V"
+        if 40 <= lens[1] <= 48:
+            return "MRVA" if visa else "TD3"
+        if 33 <= lens[1] <= 39:
+            return "MRVB" if visa else "TD2"
+    return None
+
+
+def find_mrz(text_lines: list[str]) -> MRZResult | None:
+    """Найти MRZ среди произвольных строк OCR и вернуть лучший разбор."""
+    cand = [clean_line(x) for x in text_lines]
+    cand = [x for x in cand if len(x) >= 10 and "<" in x]
+    best: MRZResult | None = None
+    for size in (3, 2):
+        for i in range(len(cand) - size + 1):
+            window = cand[i:i + size]
+            fmt = guess_format(window)
+            if fmt is None:
+                continue
+            try:
+                res = parse_lines(window, fmt)
+            except ValueError:
+                continue
+            if best is None or res.score > best.score:
+                best = res
+    return best
