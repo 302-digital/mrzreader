@@ -1,7 +1,7 @@
-"""Разбор MRZ по ICAO 9303: TD1, TD2, TD3, визы MRV-A / MRV-B.
+"""MRZ parsing per ICAO 9303: TD1, TD2, TD3, MRV-A / MRV-B visas.
 
-Модуль не зависит от OCR: на вход — строки MRZ, на выход — поля,
-результаты проверки контрольных цифр и список автоисправлений.
+The module is OCR-independent: it takes MRZ lines and returns fields,
+check digit results and a list of automatic corrections.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from datetime import date
 
 ALLOWED = re.compile(r"[^A-Z0-9<]")
 
-# Типичные путаницы OCR в шрифте OCR-B
+# Typical OCR confusions for the OCR-B font
 TO_DIGIT = {"O": "0", "Q": "0", "D": "0", "U": "0", "I": "1", "L": "1", "Z": "2",
             "S": "5", "B": "8", "G": "6", "T": "7"}
 TO_ALPHA = {"0": "O", "1": "I", "2": "Z", "5": "S", "8": "B", "6": "G"}
@@ -34,7 +34,7 @@ def char_value(c: str) -> int:
         return int(c)
     if "A" <= c <= "Z":
         return ord(c) - ord("A") + 10
-    return 0  # '<' и всё прочее
+    return 0  # '<' and everything else
 
 
 def check_digit(data: str) -> str:
@@ -43,7 +43,7 @@ def check_digit(data: str) -> str:
 
 
 def is_valid(data: str, cd: str) -> bool:
-    # Пустое поле (только '<') с контрольной цифрой '<' или '0' считается валидным
+    # An empty field (only '<') with check digit '<' or '0' is valid
     if cd == "<":
         return set(data) <= {"<"}
     return check_digit(data) == cd
@@ -73,10 +73,10 @@ def parse_date(yymmdd: str, kind: str, today: date | None = None) -> str | None:
     today = today or date.today()
     yy, mm, dd = int(yymmdd[:2]), int(yymmdd[2:4]), int(yymmdd[4:6])
     if kind == "birth":
-        # дата рождения не может быть в будущем
+        # a birth date cannot be in the future
         year = 2000 + yy if 2000 + yy <= today.year else 1900 + yy
     else:
-        # срок действия: ближайший век, не дальше +50 лет
+        # expiry date: nearest century, at most +50 years ahead
         year = 2000 + yy if 2000 + yy <= today.year + 50 else 1900 + yy
     try:
         return date(year, mm, dd).isoformat()
@@ -132,10 +132,10 @@ class MRZResult:
 
 
 def correct_alnum(value: str, cd: str, name: str, corrections: list[Correction]) -> str:
-    """Подбор замены неоднозначных символов (O/0, I/1, ...) под контрольную цифру.
+    """Swap ambiguous characters (O/0, I/1, ...) until the check digit matches.
 
-    Принимается только единственный вариант с минимальным числом замен,
-    иначе значение остаётся как есть.
+    A fix is accepted only if it is the single candidate with the fewest
+    swaps; otherwise the value is left unchanged.
     """
     if not cd.isdigit() or is_valid(value, cd):
         return value
@@ -154,13 +154,13 @@ def correct_alnum(value: str, cd: str, name: str, corrections: list[Correction])
         if len(found) == 1:
             corrections.append(Correction(name, value, found[0]))
             return found[0]
-        if found:  # несколько равновероятных вариантов — не угадываем
+        if found:  # several equally likely candidates: do not guess
             return value
     return value
 
 
 def _common_tail(fields: dict, checks: dict, corrections: list[Correction], line: str):
-    """Вторая строка TD2/TD3/MRV — общая структура."""
+    """Second line of TD2/TD3/MRV: shared layout."""
     doc = line[0:9]
     doc_cd = _num(line[9])
     doc = correct_alnum(doc, doc_cd, "document_number", corrections)
@@ -243,8 +243,8 @@ def parse_td1(l1: str, l2: str, l3: str) -> MRZResult:
     corr: list[Correction] = []
     doc, doc_cd, opt1 = l1[5:14], l1[14], l1[15:30]
     if doc_cd == "<" and opt1.strip("<"):
-        # Длинный номер документа: продолжение в optional data 1,
-        # последняя значащая цифра — контрольная (ICAO 9303-5, 4.2.4)
+        # Long document number: it continues in optional data 1,
+        # and its last significant digit is the check digit (ICAO 9303-5, 4.2.4)
         ext = opt1.split("<", 1)[0]
         full_doc, doc_cd = doc + ext[:-1], ext[-1:]
         doc_ok = is_valid(full_doc, doc_cd)
@@ -277,7 +277,7 @@ def parse_td1(l1: str, l2: str, l3: str) -> MRZResult:
     checks["document_number"] = doc_ok
     checks["birth_date"] = is_valid(dob, dob_cd)
     checks["expiry_date"] = is_valid(exp, exp_cd)
-    # в composite входит исходная зона l1[5:30] (с учётом автоисправления номера)
+    # the composite covers the original l1[5:30] zone (with the corrected number)
     l1_zone = (doc if l1[14] != "<" else l1[5:14]) + l1[14:30]
     composite = l1_zone + dob + dob_cd + exp + exp_cd + opt2
     checks["composite"] = is_valid(composite, _num(l2[29]))
@@ -289,24 +289,24 @@ def _fit(line: str, length: int) -> str:
 
 
 def parse_lines(lines: list[str], fmt: str | None = None) -> MRZResult:
-    """Разобрать уже выделенные строки MRZ. Формат определяется автоматически."""
+    """Parse already extracted MRZ lines. The format is detected automatically."""
     lines = [clean_line(x) for x in lines if clean_line(x)]
     if fmt is None:
         fmt = guess_format(lines)
     if fmt is None:
         raise ValueError(
-            f"Не удалось определить формат MRZ: {len(lines)} строк длиной "
-            f"{[len(x) for x in lines]}; ожидается 3x30 (TD1), 2x36 (TD2) или 2x44 (TD3)"
+            f"Cannot detect MRZ format: {len(lines)} lines of length "
+            f"{[len(x) for x in lines]}; expected 3x30 (TD1), 2x36 (TD2) or 2x44 (TD3)"
         )
     n, length = FORMATS[fmt]
     if len(lines) != n:
-        raise ValueError(f"Формат {fmt} требует {n} строк, получено {len(lines)}")
+        raise ValueError(f"Format {fmt} requires {n} lines, got {len(lines)}")
     fitted = [_fit(x, length) for x in lines]
     res = _dispatch(fitted, fmt)
     if not res.valid:
-        # OCR часто ошибается в числе '<' внутри строки данных, сдвигая хвост
-        # с контрольными цифрами. Пробуем выровнять хвост по правому краю.
-        data_idx = 1  # строка с composite: вторая во всех форматах
+        # OCR often miscounts '<' inside the data line, which shifts the tail
+        # holding the check digits. Try right-aligning the tail.
+        data_idx = 1  # the line with the composite digit is the second in every format
         head = DATA_HEAD[fmt]
         raw = lines[data_idx]
         tail = raw[head:].rstrip("<")
@@ -319,7 +319,7 @@ def parse_lines(lines: list[str], fmt: str | None = None) -> MRZResult:
     return res
 
 
-# длина неизменной «головы» строки данных до хвоста с fillers
+# length of the fixed head of the data line, before the filler tail
 DATA_HEAD = {"TD1": 18, "TD2": 28, "TD3": 28, "MRVA": 28, "MRVB": 28}
 NAME_LINE = {"TD1": 2, "TD2": 0, "TD3": 0, "MRVA": 0, "MRVB": 0}
 
@@ -333,11 +333,11 @@ def _dispatch(lines: list[str], fmt: str) -> MRZResult:
 
 
 def merge_results(results: list[MRZResult]) -> MRZResult:
-    """Объединить несколько прочтений одной MRZ.
+    """Merge several readings of the same MRZ.
 
-    Строки с данными защищены контрольными цифрами — берём лучшее прочтение.
-    Строку с именем контрольные цифры не защищают, поэтому голосуем
-    посимвольно по всем прочтениям того же формата.
+    Data lines are protected by check digits, so the best reading wins.
+    The name line has no check digits, so it is decided by a per-character
+    vote across all readings of the same format.
     """
     best = max(results, key=lambda r: (r.valid, r.score))
     same = [r for r in results if r.format == best.format]
@@ -362,8 +362,8 @@ def merge_results(results: list[MRZResult]) -> MRZResult:
 
 
 def guess_format(lines: list[str]) -> str | None:
-    """Формат определяется по строке с данными: строки с именем часто
-    приходят из OCR с недосчитанными '<' в хвосте, поэтому их длине не верим."""
+    """Detect the format from the data line: OCR often drops trailing '<'
+    from name lines, so their length is not trusted."""
     lens = [len(x) for x in lines]
     if len(lines) == 3 and 27 <= lens[1] <= 33 and max(lens) <= 33 and min(lens) >= 10:
         return "TD1"
@@ -377,7 +377,7 @@ def guess_format(lines: list[str]) -> str | None:
 
 
 def find_mrz(text_lines: list[str]) -> MRZResult | None:
-    """Найти MRZ среди произвольных строк OCR и вернуть лучший разбор."""
+    """Find an MRZ among arbitrary OCR lines and return the best parse."""
     cand = [clean_line(x) for x in text_lines]
     cand = [x for x in cand if len(x) >= 10 and "<" in x]
     best: MRZResult | None = None

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# ---------- base: системные зависимости и uv ----------
+# ---------- base: system dependencies and uv ----------
 FROM python:3.12-slim AS base
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
@@ -10,7 +10,7 @@ WORKDIR /srv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 OMP_THREAD_LIMIT=1
 
-# ---------- test: dev-зависимости, тесты, бенчмарк ----------
+# ---------- test: dev dependencies, tests, benchmark ----------
 FROM base AS test
 RUN apt-get update \
  && apt-get install -y --no-install-recommends fonts-dejavu-core \
@@ -22,7 +22,7 @@ COPY tests ./tests
 COPY scripts ./scripts
 CMD ["pytest", "-q", "-p", "no:cacheprovider"]
 
-# ---------- runtime: только то, что нужно сервису ----------
+# ---------- runtime: only what the service needs ----------
 FROM base AS runtime
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project --no-dev

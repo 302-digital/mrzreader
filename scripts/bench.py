@@ -1,6 +1,6 @@
-"""Мини-бенчмарк устойчивости на синтетике: наклон, размытие, шум, JPEG.
+"""Robustness mini-benchmark on synthetic images: skew, blur, noise, JPEG.
 
-Запуск: docker run --rm mrzreader:test python -m scripts.bench
+Run: docker run --rm mrzreader:test python -m scripts.bench
 """
 import io
 import random
@@ -48,8 +48,8 @@ def main() -> None:
                 if not good:
                     got = r.result and {k: r.result.fields.get(k) for k in KEYS}
                     print(f"FAIL rot={rot} noisy={noisy} {s}: valid={r.result and r.result.valid} {got}")
-    print(f"{ok}/{total} распознано верно; время: медиана {statistics.median(times):.0f} мс, "
-          f"max {max(times)} мс")
+    print(f"{ok}/{total} recognized correctly; time: median {statistics.median(times):.0f} ms, "
+          f"max {max(times)} ms")
 
 
 if __name__ == "__main__":

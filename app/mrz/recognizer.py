@@ -1,4 +1,4 @@
-"""Поиск зоны MRZ на изображении (OpenCV) и OCR (Tesseract)."""
+"""MRZ zone detection in an image (OpenCV) and OCR (Tesseract)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from .parser import MRZResult, find_mrz, merge_results
 
 Image.MAX_IMAGE_PIXELS = int(os.getenv("MRZ_MAX_IMAGE_PIXELS", 50_000_000))
 
-TESS_LANG = os.getenv("MRZ_TESS_LANG", "eng")  # можно подложить mrz/ocrb traineddata
+TESS_LANG = os.getenv("MRZ_TESS_LANG", "eng")  # an mrz/ocrb traineddata model can be used
 TESS_CONFIG = "--oem 1 --psm 6 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<"
 WORK_HEIGHT = 800
 
@@ -28,7 +28,7 @@ class ImageError(ValueError):
 @dataclass
 class Recognition:
     result: MRZResult | None
-    roi: tuple[int, int, int, int] | None  # x, y, w, h в координатах исходника
+    roi: tuple[int, int, int, int] | None  # x, y, w, h in source image coordinates
     rotation: int
     attempts: int
     elapsed_ms: int
@@ -39,27 +39,27 @@ def load_image(data: bytes) -> np.ndarray:
         img = Image.open(io.BytesIO(data))
         img = ImageOps.exif_transpose(img).convert("L")
     except Image.DecompressionBombError as e:
-        raise ImageError("Изображение слишком большое") from e
+        raise ImageError("Image is too large") from e
     except Exception as e:  # noqa: BLE001
-        raise ImageError("Не удалось прочитать изображение") from e
+        raise ImageError("Cannot read the image") from e
     return np.array(img)
 
 
-Region = tuple[tuple[int, int, int, int], float]  # (x, y, w, h), угол наклона в градусах
+Region = tuple[tuple[int, int, int, int], float]  # (x, y, w, h), skew angle in degrees
 
 
 def _box_angle(contour: np.ndarray) -> float:
-    # Конвенция угла minAreaRect менялась между версиями OpenCV,
-    # поэтому приводим к (-45, 45]: блок MRZ заведомо горизонтальный.
+    # The minAreaRect angle convention differs between OpenCV versions,
+    # so normalize to (-45, 45]: the MRZ block is always horizontal.
     a = cv2.minAreaRect(contour)[2]
     return float(-((-a + 45) % 90 - 45))
 
 
 def find_mrz_regions(gray: np.ndarray, max_regions: int = 3) -> list[Region]:
-    """Кандидаты зоны MRZ: плотный блок тёмных символов, вытянутый по горизонтали.
+    """MRZ zone candidates: a dense, horizontally elongated block of dark characters.
 
-    Классический пайплайн: blackhat → градиент по X → закрытие → Otsu.
-    Возвращает прямоугольники в координатах gray и угол наклона блока.
+    Classic pipeline: blackhat -> X gradient -> closing -> Otsu.
+    Returns rectangles in gray coordinates and the block skew angle.
     """
     h, w = gray.shape
     scale = WORK_HEIGHT / h
@@ -84,19 +84,19 @@ def find_mrz_regions(gray: np.ndarray, max_regions: int = 3) -> list[Region]:
         x, y, bw, bh = cv2.boundingRect(c)
         if bw < sw * 0.4 or bh < 10 or bw / bh < 2.5:
             continue
-        # запас по краям, чтобы не обрезать крайние символы
+        # margin so the edge characters are not cut off
         px, py = int(bw * 0.04), int(bh * 0.15)
         x0, y0 = max(0, x - px), max(0, y - py)
         x1, y1 = min(sw, x + bw + px), min(sh, y + bh + py)
         boxes.append((bw * bh, (x0, y0, x1 - x0, y1 - y0), _box_angle(c)))
-    # предпочитаем крупные блоки ближе к низу (MRZ обычно внизу документа)
+    # prefer large blocks near the bottom (the MRZ is usually at the bottom)
     boxes.sort(key=lambda b: (b[1][1] + b[1][3]) * b[0], reverse=True)
     inv = 1 / scale
     return [(tuple(int(v * inv) for v in b), a) for _, b, a in boxes[:max_regions]]
 
 
 def _crop(img: np.ndarray, box: tuple[int, int, int, int], angle: float) -> np.ndarray:
-    """Вырезать область, предварительно повернув изображение вокруг её центра."""
+    """Crop the region after rotating the image around its center."""
     x, y, w, h = box
     if abs(angle) < 0.3:
         return img[y:y + h, x:x + w]
@@ -104,14 +104,14 @@ def _crop(img: np.ndarray, box: tuple[int, int, int, int], angle: float) -> np.n
     m = cv2.getRotationMatrix2D((cx, cy), angle, 1.0)
     rotated = cv2.warpAffine(img, m, (img.shape[1], img.shape[0]),
                              flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-    # после поворота блок «сужается» по высоте — берём рамку по проекции
+    # after rotation the block gets shorter, so crop by its projected height
     pad_y = int(abs(np.sin(np.radians(angle))) * w / 2)
     y0, y1 = max(0, y + pad_y - 4), min(img.shape[0], y + h - pad_y + 4)
     return rotated[y0:y1, x:x + w]
 
 
 def _prepare(crop: np.ndarray) -> list[np.ndarray]:
-    """Нормализуем размер под Tesseract; варианты: исходный, без шума, бинарный."""
+    """Resize for Tesseract; variants: original, denoised, binarized."""
     h, w = crop.shape
     target_w = 1600
     if w < target_w:
@@ -137,7 +137,7 @@ def recognize(gray: np.ndarray) -> Recognition:
         img = gray if rotation == 0 else cv2.rotate(gray, cv2.ROTATE_180)
         h, w = img.shape
         regions = find_mrz_regions(img)
-        # запасные варианты: нижняя треть и всё изображение
+        # fallbacks: the bottom part and the whole image
         regions += [((0, int(h * 0.6), w, h - int(h * 0.6)), 0.0), ((0, 0, w, h), 0.0)]
         for (x, y, rw, rh), angle in regions:
             crop = _crop(img, (x, y, rw, rh), angle)
@@ -158,6 +158,6 @@ def recognize(gray: np.ndarray) -> Recognition:
                 return Recognition(best, best_roi, best_rot, attempts,
                                    int((time.monotonic() - t0) * 1000))
         if best is not None and best.score >= 0.5:
-            break  # нашли правдоподобную MRZ — переворот не нужен
+            break  # a plausible MRZ was found, no need to flip
 
     return Recognition(best, best_roi, best_rot, attempts, int((time.monotonic() - t0) * 1000))

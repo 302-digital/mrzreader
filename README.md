@@ -1,54 +1,54 @@
 # MRZ Recognition Service
 
-REST-сервис распознавания машиночитаемой зоны (MRZ) документов по ICAO 9303:
-паспорта (TD3), ID-карты (TD1, TD2), визы (MRV-A, MRV-B).
+A REST service that recognizes the Machine Readable Zone (MRZ) of travel documents
+per ICAO 9303: passports (TD3), ID cards (TD1, TD2) and visas (MRV-A, MRV-B).
 
-Стек: Python 3.12 · FastAPI · OpenCV (поиск зоны MRZ) · Tesseract 5 (OCR).
+Stack: Python 3.12 · FastAPI · OpenCV (MRZ zone detection) · Tesseract 5 (OCR).
 
-## Запуск
+## Running
 
-Готовый образ (linux/amd64, linux/arm64) публикуется в GitHub Container Registry:
+A prebuilt image (linux/amd64, linux/arm64) is published to GitHub Container Registry:
 
 ```bash
 docker run --rm -p 8000:8000 ghcr.io/302-digital/mrzreader:latest
 ```
 
-Сборка локально:
+Build locally:
 
 ```bash
 docker build --target runtime -t mrzreader .
 docker run --rm -p 8000:8000 mrzreader
 ```
 
-Число воркеров uvicorn — `WEB_CONCURRENCY` (по умолчанию 2).
+The number of uvicorn workers is set by `WEB_CONCURRENCY` (default 2).
 
-### Образ и CI
+### Image and CI
 
 `.github/workflows/docker.yml`:
 
-1. **test** — собирает стадию `test` и гоняет pytest и бенчмарк с настоящим Tesseract.
-2. **image** — собирает стадию `runtime` под amd64 и arm64 и пушит в `ghcr.io/302-digital/mrzreader`.
-   Теги: `latest` (main), `sha-<коммит>`, `X.Y.Z` и `X.Y` для git-тегов `vX.Y.Z`.
-3. **smoke** — запускает опубликованный образ и распознаёт `samples/clean.jpg`.
+1. **test** builds the `test` stage and runs pytest and the benchmark with a real Tesseract.
+2. **image** builds the `runtime` stage for amd64 and arm64 and pushes it to `ghcr.io/302-digital/mrzreader`.
+   Tags: `latest` (main), `sha-<commit>`, and `X.Y.Z` and `X.Y` for `vX.Y.Z` git tags.
+3. **smoke** runs the published image and recognizes `samples/clean.jpg`.
 
-На pull request выполняется только `test`.
+Pull requests run only `test`.
 
 Swagger UI: http://localhost:8000/docs
 
 ## API
 
-| Метод | Путь | Что делает |
+| Method | Path | What it does |
 |---|---|---|
-| `POST` | `/api/v1/mrz/recognize` | Изображение (`multipart/form-data`, поле `file`) → MRZ |
-| `POST` | `/api/v1/mrz/recognize/base64` | `{"image": "<base64 или data URL>"}` → MRZ |
-| `POST` | `/api/v1/mrz/parse` | `{"lines": [...], "format": null}` → разбор и проверка готовых строк |
-| `GET`  | `/health` | Проверка готовности (Tesseract доступен) |
+| `POST` | `/api/v1/mrz/recognize` | Image (`multipart/form-data`, field `file`) → MRZ |
+| `POST` | `/api/v1/mrz/recognize/base64` | `{"image": "<base64 or data URL>"}` → MRZ |
+| `POST` | `/api/v1/mrz/parse` | `{"lines": [...], "format": null}` → parse and validate ready MRZ lines |
+| `GET`  | `/health` | Readiness check (Tesseract is available) |
 
 ```bash
 curl -F file=@samples/clean.jpg http://localhost:8000/api/v1/mrz/recognize
 ```
 
-Ответ:
+Response:
 
 ```json
 {
@@ -72,49 +72,50 @@ curl -F file=@samples/clean.jpg http://localhost:8000/api/v1/mrz/recognize
 }
 ```
 
-- `valid` — все контрольные цифры сошлись; `score` — доля сошедшихся.
-  Строку с именем контрольные цифры не защищают: при `valid=true` номер, даты
-  и гражданство надёжны, имя стоит сверять.
-- `corrections` — автоисправления путаниц OCR (`O↔0`, `I↔1`, `B↔8`…) в номере
-  документа: принимаются, только если вариант с минимумом замен единственный
-  и сходится с контрольной цифрой.
-- Ошибки: `400 bad_image | empty_image | bad_base64`, `413 too_large`,
+- `valid` means every check digit matched; `score` is the share that matched.
+  The name line has no check digits: with `valid=true` the document number, dates
+  and nationality are reliable, but the name should still be verified.
+- `corrections` lists automatic fixes of OCR confusions (`O↔0`, `I↔1`, `B↔8`, ...)
+  in the document number. A fix is applied only when exactly one candidate with
+  the fewest swaps matches the check digit.
+- Errors: `400 bad_image | empty_image | bad_base64`, `413 too_large`,
   `422 mrz_not_found | bad_mrz`.
 
-## Как работает
+## How it works
 
-1. EXIF-ориентация, перевод в серый.
-2. Поиск зоны MRZ: blackhat → градиент Собеля → морфология → контуры,
-   вытянутые по горизонтали; угол наклона блока выравнивается.
-3. OCR трёх вариантов кропа (исходный, медианный фильтр, бинаризация Otsu)
-   с белым списком `A-Z0-9<`.
-4. Разбор: определение формата по строке данных, нормализация длины,
-   выравнивание хвоста с контрольными цифрами, посимвольное голосование по
-   строке имени.
-5. Если не нашли — нижние 40% кадра, весь кадр, затем поворот на 180°.
+1. Apply EXIF orientation and convert to grayscale.
+2. Find the MRZ zone: blackhat → Sobel gradient → morphology → horizontally
+   elongated contours; the block skew is corrected.
+3. OCR three variants of the crop (original, median-filtered, Otsu-binarized)
+   with an `A-Z0-9<` whitelist.
+4. Parse: detect the format from the data line, normalize line length,
+   right-align the tail holding the check digits, and vote per character
+   on the name line.
+5. If nothing is found, try the bottom 40% of the image, the whole image,
+   then a 180° rotation.
 
-## Настройки (env)
+## Configuration (env)
 
-| Переменная | По умолчанию | |
+| Variable | Default | |
 |---|---|---|
-| `MRZ_MAX_UPLOAD_BYTES` | `10485760` | Лимит размера файла |
-| `MRZ_MAX_IMAGE_PIXELS` | `50000000` | Защита от decompression bomb |
-| `MRZ_TESS_LANG` | `eng` | Модель Tesseract |
+| `MRZ_MAX_UPLOAD_BYTES` | `10485760` | Upload size limit |
+| `MRZ_MAX_IMAGE_PIXELS` | `50000000` | Decompression bomb protection |
+| `MRZ_TESS_LANG` | `eng` | Tesseract model |
 
-**Для продакшена** стоит подложить модель Tesseract, обученную на шрифте OCR-B
-(MRZ): положить `.traineddata` в `/usr/share/tesseract-ocr/5/tessdata/` и
-выставить `MRZ_TESS_LANG`. Стандартная `eng` неплохо читает цифры, но хуже —
-буквы и `<` на реальных снимках.
+**For production**, use a Tesseract model trained on the OCR-B (MRZ) font: put the
+`.traineddata` file into `/usr/share/tesseract-ocr/5/tessdata/` and set
+`MRZ_TESS_LANG`. The stock `eng` model reads digits well but is weaker on
+letters and `<` in real photos.
 
-## Тесты и бенчмарк
+## Tests and benchmark
 
 ```bash
-uv run pytest                                          # без Tesseract: только парсер и API-валидация
-docker build --target test -t mrzreader:test . && docker run --rm mrzreader:test   # полный набор, с OCR
-docker run --rm mrzreader:test python -m scripts.bench   # устойчивость на синтетике
+uv run pytest                                          # without Tesseract: parser and API validation only
+docker build --target test -t mrzreader:test . && docker run --rm mrzreader:test   # full suite, with OCR
+docker run --rm mrzreader:test python -m scripts.bench   # robustness on synthetic images
 ```
 
-Синтетический бенчмарк (40 изображений: наклон ±6°, блюр, шум, JPEG q60,
-шрифт DejaVu Mono вместо OCR-B): 30/40 с полностью верными полями,
-медиана 0,3 с. Все неточности — в строке имени или `valid=false`;
-ни одного «валидного» ответа с неверным номером или датой.
+Synthetic benchmark (40 images: ±6° skew, blur, noise, JPEG q60, DejaVu Mono
+font instead of OCR-B): 30/40 with all fields correct, median 0.3 s.
+Every miss is either in the name line or reported as `valid=false`;
+no "valid" response had a wrong document number or date.

@@ -10,7 +10,7 @@ from app.main import app
 from app.mrz.parser import check_digit
 
 client = TestClient(app)
-needs_tesseract = pytest.mark.skipif(shutil.which("tesseract") is None, reason="нет tesseract")
+needs_tesseract = pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract not installed")
 
 
 def make_td3(surname="IVANOV", given="IVAN", number="7512345678", dob="850315", exp="300101"):
@@ -24,13 +24,13 @@ def make_td3(surname="IVANOV", given="IVAN", number="7512345678", dob="850315", 
 
 
 def render_document(lines, rotate=0) -> bytes:
-    """Синтетическая страница паспорта: шапка с текстом и MRZ внизу."""
+    """Synthetic passport page: text header and MRZ at the bottom."""
     w, h = 1400, 1000
     img = Image.new("L", (w, h), 235)
     d = ImageDraw.Draw(img)
     font = ImageFont.truetype("DejaVuSansMono.ttf", 40)
     small = ImageFont.truetype("DejaVuSans.ttf", 32)
-    d.rectangle((60, 120, 360, 520), fill=180)  # «фото»
+    d.rectangle((60, 120, 360, 520), fill=180)  # "photo"
     for i, t in enumerate(["PASSPORT", "Surname: IVANOV", "Given names: IVAN", "Date of birth: 15.03.1985"]):
         d.text((420, 130 + i * 70), t, fill=40, font=small)
     for i, line in enumerate(lines):

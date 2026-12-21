@@ -2,7 +2,7 @@ import pytest
 
 from app.mrz.parser import check_digit, find_mrz, parse_lines
 
-# Образцы из ICAO Doc 9303
+# Specimens from ICAO Doc 9303
 TD3 = ["P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
        "L898902C36UTO7408122F1204159ZE184226B<<<<<10"]
 TD2 = ["I<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<",
@@ -50,7 +50,7 @@ def test_td1():
 
 
 def test_td1_long_document_number():
-    # ICAO 9303-5: номер длиннее 9 символов продолжается в optional data
+    # ICAO 9303-5: a number longer than 9 chars continues in optional data
     l1 = "I<UTOD23145890<7349<<<<<<<<<<<"
     l2 = "3407127M9507122UTO<<<<<<<<<<<"
     l2 += check_digit(l1[5:30] + l2[0:7] + l2[8:15] + l2[18:29])
@@ -69,7 +69,7 @@ def test_visas(lines, fmt):
 
 
 def test_ocr_confusions_are_corrected():
-    # O вместо 0 в номере и дате, 'K' вместо '<'
+    # O instead of 0 in the number and date, 'K' instead of '<'
     l2 = "L8989O2C36UTO74O8122F1204159ZE184226B<<<<<10"
     r = parse_lines([TD3[0], l2])
     assert r.valid, r.checks

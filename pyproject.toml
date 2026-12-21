@@ -1,7 +1,7 @@
 [project]
 name = "mrz-service"
 version = "1.0.0"
-description = "REST-сервис распознавания MRZ (ICAO 9303)"
+description = "MRZ recognition REST service (ICAO 9303)"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
