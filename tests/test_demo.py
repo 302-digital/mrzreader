@@ -45,6 +45,15 @@ def test_widget_is_loadable_cross_origin():
     assert 'new URL("../api/v1/mrz/recognize", import.meta.url)' in r.text
 
 
+def test_widget_frameless_mode():
+    js = client.get("/widget/mrz-scanner.js").text
+    assert ":host([frameless])" in js
+    # the template is injected with innerHTML: inline styles would be blocked by the demo CSP
+    template = js.split("const TEMPLATE = `", 1)[1].split("`;", 1)[0]
+    assert "style=" not in template and "<style" not in template
+    assert 'id="frameless"' in client.get("/demo/").text
+
+
 def test_widget_styles_work_under_strict_csp():
     js = client.get("/widget/mrz-scanner.js").text
     assert "adoptedStyleSheets" in js

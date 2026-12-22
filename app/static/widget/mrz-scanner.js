@@ -15,6 +15,9 @@
 //   autostart        start the camera when the element is attached.
 //   stop-on-result   release the camera after a result whose check digits all match.
 //   no-upload        hide the "Upload image" button.
+//   frameless        the viewfinder takes the shape of the document and is the whole
+//                    widget: no margins, everything outside the MRZ band is slightly
+//                    dimmed and the controls float over the video.
 //   credentials      fetch credentials mode: "same-origin" (default), "include", "omit".
 //   max-attempts     auto-scan attempts before giving up (default 30).
 //   lang             UI language. Without it the nearest ancestor's `lang` (usually
@@ -40,6 +43,8 @@
 //   CSS custom properties: --mrz-accent, --mrz-ok, --mrz-warn, --mrz-error, --mrz-text,
 //   --mrz-muted, --mrz-surface, --mrz-border, --mrz-radius, --mrz-aspect-ratio.
 //   Parts: viewfinder, guide, band, controls, button, status.
+//   In frameless mode --mrz-radius defaults to 0 and --mrz-dim sets the dimming
+//   outside the MRZ band (default rgba(5, 6, 10, .42)).
 
 const DEFAULT_ENDPOINT = new URL("../api/v1/mrz/recognize", import.meta.url).toString();
 
@@ -268,7 +273,7 @@ const CSS = `
 :host([hidden]) { display: none; }
 * { box-sizing: border-box; }
 
-button, .file span {
+button, .file > span {
   font: inherit;
   color: inherit;
   background: var(--mrz-surface);
@@ -289,9 +294,8 @@ button:focus-visible, .file input:focus-visible + span, input[type=checkbox]:foc
 .modes button { border: 0; background: transparent; padding: 6px 14px; border-radius: 8px; color: var(--mrz-muted); }
 .modes button[aria-checked="true"] { background: var(--mrz-border); color: inherit; }
 
+.root { --ar: 1.42; --band: 23%; }
 .viewfinder {
-  --ar: 1.42;
-  --band: 23%;
   position: relative;
   aspect-ratio: var(--mrz-aspect-ratio, 4 / 3);
   background: #05060a;
@@ -390,12 +394,124 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cov
 .file { position: relative; }
 .file[hidden] { display: none; }
 .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.file span { display: inline-block; }
+.file > span { display: inline-flex; align-items: center; gap: 6px; }
+.ico { display: none; width: 20px; height: 20px; flex: none; }
 .root[dir="rtl"] .toggle input { margin: 0; }
 .status { min-height: 1.45em; margin: 10px 2px 0; color: var(--mrz-muted); font-size: 13px; }
 .status.error { color: var(--mrz-error); }
 
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* ---------- frameless: the viewfinder is the whole widget ---------- */
+:host([frameless]) { --mrz-radius: 0px; --mrz-dim: rgba(5, 6, 10, .42); }
+:host([frameless]) .root {
+  --glass: rgba(14, 16, 24, .46);
+  --glass-line: rgba(255, 255, 255, .18);
+  position: relative; color: #fff; font-size: 13px;
+  container-type: inline-size;
+}
+:host([frameless]) .viewfinder { aspect-ratio: var(--mrz-aspect-ratio, var(--ar)); }
+:host([frameless]) .guide {
+  left: 0; top: 0; transform: none; width: 100%; height: 100%; aspect-ratio: auto;
+  border: 0; border-radius: 0; box-shadow: none; transition: box-shadow .25s;
+}
+:host([frameless]) .viewfinder.ok .guide {
+  box-shadow: inset 0 0 0 3px var(--mrz-ok), inset 0 0 56px color-mix(in srgb, var(--mrz-ok) 40%, transparent);
+}
+:host([frameless]) .corner { display: none; }
+:host([frameless]) .sketch { inset: 60px 5% calc(var(--band) + 10%) 5%; }
+/* The MRZ band is the only clear window; the rest of the frame is dimmed. */
+:host([frameless]) .band {
+  background: transparent; border-style: solid; border-width: 1.5px; border-radius: 10px;
+  border-color: color-mix(in srgb, var(--mrz-warn) 85%, transparent);
+  box-shadow: 0 0 0 200vmax var(--mrz-dim);
+  transition: border-color .2s;
+}
+:host([frameless]) .viewfinder.busy .band { border-color: var(--mrz-accent); }
+:host([frameless]) .viewfinder.ok .band { border-color: var(--mrz-ok); }
+:host([frameless]) .viewfinder.live .band { justify-content: flex-start; padding: 0 10px; }
+/* The guide stays left-to-right, but the label keeps clear of the shutter on the other side. */
+:host([frameless]) .root[dir="rtl"] .viewfinder.live .band { justify-content: flex-end; }
+:host([frameless]) .band-label { background: rgba(5, 6, 10, .72); }
+
+:host([frameless]) .modes,
+:host([frameless]) .file > span,
+:host([frameless]) .auto-label,
+:host([frameless]) .status,
+:host([frameless]) .hint.warn,
+:host([frameless]) .idle-panel {
+  background: var(--glass); border: 1px solid var(--glass-line); color: #fff;
+  -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .22);
+}
+:host([frameless]) .modes {
+  position: absolute; z-index: 2; top: 12px; inset-inline-start: 12px; margin: 0;
+  border-radius: 999px; padding: 3px; max-width: calc(100% - 106px);
+}
+:host([frameless]) .modes button { padding: 5px 12px; border-radius: 999px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, .74); transition: background .2s, color .2s; }
+:host([frameless]) .modes button[aria-checked="true"] { background: rgba(255, 255, 255, .94); color: #0b0d12; font-weight: 600; flex: none; }
+
+:host([frameless]) .controls { display: contents; }
+:host([frameless]) .txt {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+:host([frameless]) .ico { display: block; }
+:host([frameless]) .toggle, :host([frameless]) .file { position: absolute; z-index: 2; top: 12px; }
+:host([frameless]) .file { inset-inline-end: 12px; }
+:host([frameless]) .toggle { inset-inline-end: 56px; }
+:host([frameless][no-upload]) .toggle { inset-inline-end: 12px; }
+:host([frameless]) .file > span, :host([frameless]) .auto-label {
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%;
+  cursor: pointer; transition: background .2s, border-color .2s, transform .15s;
+}
+:host([frameless]) .file > span:active, :host([frameless]) .auto-label:active { transform: scale(.92); }
+:host([frameless]) .auto { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+:host([frameless]) .auto:checked + .auto-label { background: var(--mrz-accent); border-color: var(--mrz-accent); }
+:host([frameless]) .auto:checked + .auto-label .ico { animation: mrz-spin 2.4s linear infinite; }
+@keyframes mrz-spin { to { transform: rotate(360deg); } }
+
+/* Shutter: centred in the dimmed area above the MRZ band. */
+:host([frameless]) .scan {
+  position: absolute; z-index: 2; inset-inline-end: 14px;
+  top: calc(48px + (95% - var(--band) - 48px) / 2); transform: translateY(-50%);
+  width: 54px; height: 54px; min-width: 0; padding: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, .12); border: 3px solid #fff;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .35);
+}
+:host([frameless]) .scan::before {
+  content: ""; position: absolute; inset: 3px; border-radius: 50%; background: #fff;
+  transition: transform .15s, background .2s;
+}
+:host([frameless]) .scan:active::before { transform: scale(.86); }
+:host([frameless]) .viewfinder.busy ~ .controls .scan::before { transform: scale(.62); background: var(--mrz-accent); }
+:host([frameless]) .root:not(.live) .scan, :host([frameless]) .root:not(.live) .toggle { display: none; }
+
+:host([frameless]) .status, :host([frameless]) .hint.warn {
+  position: absolute; z-index: 2; left: 50%; right: auto; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 156px); margin: 0; min-height: 0;
+  padding: 5px 12px; border-radius: 14px; font-size: 12.5px; line-height: 1.35;
+  text-align: center; text-shadow: none; pointer-events: none;
+}
+:host([frameless]) .status { bottom: calc(5% + var(--band) + 18px); }
+:host([frameless]) .status:empty { display: none; }
+:host([frameless]) .status.error { color: #ffb4ab; }
+:host([frameless]) .hint { display: none; }
+:host([frameless]) .hint.warn { display: block; top: 58px; color: var(--mrz-warn); }
+:host([frameless]) .root:has(.status.error) .hint.warn { display: none; }
+@container (max-width: 440px) {
+  :host([frameless]) .modes button { padding: 5px 10px; font-size: 12px; }
+  :host([frameless]) .scan { width: 46px; height: 46px; inset-inline-end: 12px; }
+  :host([frameless]) .status, :host([frameless]) .hint.warn { max-width: calc(100% - 136px); font-size: 12px; }
+  :host([frameless]) .status { bottom: calc(5% + var(--band) + 14px); }
+  /* No room for two bubbles: the tip replaces the attempt counter. */
+  :host([frameless]) .root:has(.hint.warn) .status:not(.error) { display: none; }
+  :host([frameless]) .hint.warn { top: 54px; }
+}
+:host([frameless]) .idle-panel { border-radius: 16px; color: rgba(255, 255, 255, .72); }
+:host([frameless]) button:focus-visible,
+:host([frameless]) .file input:focus-visible + span,
+:host([frameless]) .auto:focus-visible + .auto-label { outline: 2px solid #fff; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 `;
 
 const TEMPLATE = `
@@ -422,9 +538,9 @@ const TEMPLATE = `
   <div class="flash"></div>
 </div>
 <div class="controls" part="controls">
-  <button type="button" class="primary scan" part="button" disabled></button>
-  <label class="toggle"><input type="checkbox" class="auto"> <span class="auto-label"></span></label>
-  <label class="file"><input type="file" accept="image/*"><span part="button"></span></label>
+  <button type="button" class="primary scan" part="button" disabled><span class="txt scan-text"></span></button>
+  <label class="toggle"><input type="checkbox" class="auto"><span class="auto-label"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-13.7 5.7"/><path d="M4 12a8 8 0 0 1 13.7-5.7"/><path d="M17.5 2.5v4h-4"/><path d="M6.5 21.5v-4h4"/></svg><span class="txt auto-text"></span></span></label>
+  <label class="file"><input type="file" accept="image/*"><span part="button"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10.5" r="1.6"/><path d="m5 17.5 4.5-4 3.5 3 2.5-2 3.5 3"/></svg><span class="txt upload-text"></span></span></label>
 </div>
 <p class="status" part="status" role="status" aria-live="polite"></p>
 </div>
@@ -469,8 +585,8 @@ export class MRZScanner extends HTMLElement {
       modes: q(".modes"), viewfinder: q(".viewfinder"), video: q("video"), guide: q(".guide"),
       sample: q(".sample"), bandLabel: q(".band-label"), hint: q(".hint"), idle: q(".idle"),
       start: q(".start"), drop: q(".drop"), flash: q(".flash"), scan: q(".scan"), auto: q(".auto"),
-      autoLabel: q(".auto-label"), fileLabel: q(".file"), file: q(".file input"),
-      upload: q(".file span"), status: q(".status"), root: q(".root"),
+      autoLabel: q(".auto-label"), autoText: q(".auto-text"), scanText: q(".scan-text"),
+      fileLabel: q(".file"), file: q(".file input"), upload: q(".file > span"), uploadText: q(".upload-text"), status: q(".status"), root: q(".root"),
     };
     this.#bind();
     this.#renderTexts();
@@ -544,6 +660,7 @@ export class MRZScanner extends HTMLElement {
     await video.play().catch(() => {});
     idle.hidden = true;
     viewfinder.classList.add("live");
+    this.#el.root.classList.add("live");
     scan.disabled = false;
     this.#status(t.cameraReady);
     this.#emit("mrz-camera", { state: "started" });
@@ -563,6 +680,7 @@ export class MRZScanner extends HTMLElement {
     video.srcObject = null;
     idle.hidden = false;
     viewfinder.classList.remove("live");
+    this.#el.root.classList.remove("live");
     scan.disabled = true;
     this.#emit("mrz-camera", { state: "stopped" });
   }
@@ -664,9 +782,13 @@ export class MRZScanner extends HTMLElement {
     el.bandLabel.textContent = t.band;
     el.start.textContent = t.startCamera;
     el.drop.textContent = t.dropHere;
-    el.scan.textContent = t.scan;
-    el.autoLabel.textContent = t.autoScan;
-    el.upload.textContent = t.upload;
+    el.scanText.textContent = t.scan;
+    el.autoText.textContent = t.autoScan;
+    el.uploadText.textContent = t.upload;
+    // Tooltips for the icon-only buttons of the frameless layout.
+    el.scan.title = t.scan;
+    el.autoLabel.title = t.autoScan;
+    el.upload.title = t.upload;
     this.#hint(null);
   }
 
@@ -674,8 +796,9 @@ export class MRZScanner extends HTMLElement {
     const mode = MODES[name] || MODES.passport;
     const vf = this.#el.viewfinder;
     vf.dataset.mode = name;
-    vf.style.setProperty("--ar", mode.ar.toFixed(4));
-    vf.style.setProperty("--band", mode.band);
+    const root = this.#el.root;
+    root.style.setProperty("--ar", mode.ar.toFixed(4));
+    root.style.setProperty("--band", mode.band);
     this.#el.sample.textContent = mode.sample;
     for (const b of this.#el.modes.querySelectorAll("button")) {
       b.setAttribute("aria-checked", String(b.dataset.mode === name));

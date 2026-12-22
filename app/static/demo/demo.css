@@ -30,7 +30,10 @@ body {
 
 mrz-scanner { --mrz-accent: var(--accent); --mrz-ok: var(--ok); }
 .privacy { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-.title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.title-row h1 { margin-inline-end: auto; }
+.frameless-toggle { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+mrz-scanner[frameless] { --mrz-radius: 14px; }
 .lang select {
   font: inherit; font-size: 13px; color: var(--text); background: var(--panel);
   border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;

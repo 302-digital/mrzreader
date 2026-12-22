@@ -3,7 +3,7 @@
 
 const TEXTS = {
   en: {
-    demo: "demo", language: "Language",
+    demo: "demo", language: "Language", frameless: "Frameless",
     privacy: "Images are processed in memory and never stored. Only the decoded data is returned.",
     copy: "Copy JSON", clear: "Clear", apiDocs: "API docs",
     valid: "VALID", failed: "CHECK FAILED", checkFailed: "check digit", composite: "Composite check",
@@ -16,7 +16,7 @@ const TEXTS = {
     },
   },
   ru: {
-    demo: "демо", language: "Язык",
+    demo: "демо", language: "Язык", frameless: "Без рамки",
     privacy: "Изображения обрабатываются в памяти и нигде не сохраняются. Возвращаются только распознанные данные.",
     copy: "Скопировать JSON", clear: "Очистить", apiDocs: "Документация API",
     valid: "ВЕРНО", failed: "ОШИБКА ПРОВЕРКИ", checkFailed: "контрольная цифра", composite: "Общая контрольная цифра",
@@ -29,7 +29,7 @@ const TEXTS = {
     },
   },
   tr: {
-    demo: "demo", language: "Dil",
+    demo: "demo", language: "Dil", frameless: "Çerçevesiz",
     privacy: "Görseller bellekte işlenir ve hiçbir yerde saklanmaz. Yalnızca okunan veriler döndürülür.",
     copy: "JSON'u kopyala", clear: "Temizle", apiDocs: "API belgeleri",
     valid: "GEÇERLİ", failed: "KONTROL BAŞARISIZ", checkFailed: "kontrol hanesi", composite: "Bileşik kontrol",
@@ -42,7 +42,7 @@ const TEXTS = {
     },
   },
   ar: {
-    demo: "تجريبي", language: "اللغة",
+    demo: "تجريبي", language: "اللغة", frameless: "بلا إطار",
     privacy: "تُعالَج الصور في الذاكرة ولا تُحفَظ أبدًا. تُعاد البيانات المقروءة فقط.",
     copy: "نسخ JSON", clear: "محو", apiDocs: "توثيق API",
     valid: "صالح", failed: "فشل التحقق", checkFailed: "رقم التحقق", composite: "رقم التحقق المركّب",
@@ -126,6 +126,15 @@ function setLanguage(lang) {
 }
 
 $("lang").addEventListener("change", (e) => setLanguage(e.target.value));
+
+function setFrameless(on) {
+  scanner.toggleAttribute("frameless", on);
+  $("frameless").checked = on;
+  const url = new URL(location.href);
+  if (on) url.searchParams.set("frameless", "1"); else url.searchParams.delete("frameless");
+  history.replaceState(null, "", url);
+}
+$("frameless").addEventListener("change", (e) => setFrameless(e.target.checked));
 scanner.addEventListener("mrz-result", (e) => show(e.detail));
 
 $("copy").addEventListener("click", () => {
@@ -140,4 +149,5 @@ $("clear").addEventListener("click", () => {
   scanner.reset();
 });
 
+setFrameless(new URL(location.href).searchParams.has("frameless"));
 setLanguage(new URL(location.href).searchParams.get("lang") || "en");

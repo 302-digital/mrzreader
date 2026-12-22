@@ -83,6 +83,7 @@ pages on any domain can load it as a module. You can also serve it from your own
 | `autostart` | Start the camera when the element is attached |
 | `stop-on-result` | Release the camera after a valid result |
 | `no-upload` | Hide the "Upload image" button |
+| `frameless` | The viewfinder takes the shape of the document and is the whole widget: no margins, the area outside the MRZ band is slightly dimmed and the controls float over the video |
 | `credentials` | `fetch` credentials mode: `same-origin` (default), `include`, `omit` |
 | `max-attempts` | Auto-scan attempts before giving up (default 30) |
 | `lang` | UI language; see [Languages](#languages) |
@@ -129,6 +130,8 @@ unknown codes show the server's message.
 Theme it with CSS custom properties (`--mrz-accent`, `--mrz-ok`, `--mrz-warn`, `--mrz-error`,
 `--mrz-text`, `--mrz-muted`, `--mrz-surface`, `--mrz-border`, `--mrz-radius`,
 `--mrz-aspect-ratio`) or `::part(viewfinder | guide | band | controls | button | status)`.
+In `frameless` mode `--mrz-radius` defaults to `0` and `--mrz-dim` sets the dimming colour
+outside the MRZ band.
 
 Browsers allow the camera only over HTTPS or on `localhost`. In a mobile app's WebView the
 camera permission must also be granted by the native app.
