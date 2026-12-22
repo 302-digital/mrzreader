@@ -107,3 +107,62 @@ def test_noise_after_name_fillers_is_dropped():
 def test_surname_only():
     r = parse_lines(["P<UTOERIKSSON<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<", TD3[1]])
     assert r.fields["surname"] == "ERIKSSON" and r.fields["given_names"] == ""
+
+
+def name_fixes(r):
+    return [(c.field, c.original, c.corrected) for c in r.corrections]
+
+
+@pytest.mark.parametrize("tail", ["K" * 19, "KKCKGKKKKCKKKKKKKKK", "<KKKKKKKKKKKKKKKKKK"])
+def test_filler_tail_read_as_letters(tail):
+    # no '<<<' is left at all: the whole filler tail came out as K, C or G
+    r = parse_lines(["P<UTOERIKSSON<<ANNA<MARIA" + tail, TD3[1]])
+    assert r.fields["surname"] == "ERIKSSON"
+    assert r.fields["given_names"] == "ANNA MARIA"
+    assert r.valid                      # the name line has no check digit
+    assert len(r.corrections) == 1
+    assert r.corrections[0].field == "given_names"
+    assert r.corrections[0].corrected == "ANNA MARIA"
+
+
+@pytest.mark.parametrize("letter", ["K", "C", "G"])
+def test_single_filler_read_as_letter(letter):
+    r = parse_lines([f"P<UTOERIKSSON<<ANNA<MARIA<{letter}<<<<<<<<<<<<<<<<<", TD3[1]])
+    assert r.fields["given_names"] == "ANNA MARIA"
+    assert name_fixes(r) == [("given_names", f"ANNA MARIA {letter}", "ANNA MARIA")]
+
+
+def test_single_letter_then_misread_tail():
+    r = parse_lines(["P<UTOERIKSSON<<ANNA<MARIA<K<KKKKKKKKKKKKKKKKK", TD3[1]])
+    assert r.fields["given_names"] == "ANNA MARIA"
+    assert [c.field for c in r.corrections] == ["given_names"]
+
+
+def test_filler_noise_in_surname_only_name():
+    r = parse_lines(["P<UTOERIKSSON" + "K" * 31, TD3[1]])
+    assert r.fields["surname"] == "ERIKSSON" and r.fields["given_names"] == ""
+    assert [c.field for c in r.corrections] == ["surname"]
+
+
+def test_filler_noise_in_td1_and_td2():
+    r = parse_lines([TD1[0], TD1[1], "ERIKSSON<<ANNA<MARIA<K<<<<<<<<"])
+    assert r.fields["given_names"] == "ANNA MARIA" and len(r.corrections) == 1
+    r = parse_lines(["I<UTOERIKSSON<<ANNA<MARIAKKKKKKKKKKK", TD2[1]])
+    assert r.fields["given_names"] == "ANNA MARIA" and len(r.corrections) == 1
+
+
+@pytest.mark.parametrize("l1", [
+    TD3[0],
+    "P<UTOERIKSSON<<ANNA<MARIK<<<<<<<<<<<<<<<<<<<",     # the name itself ends in K
+    "P<UTOBECK<<ERIC<<<<<<<<<<<<<<<<<<<<<<<<<<<<<",
+    "P<UTOERIKSSON<<K<<<<<<<<<<<<<<<<<<<<<<<<<<<<",     # the only given name is one letter
+    "P<UTOERIKSSON<<ANNA<MARIA<JK<<<<<<<<<<<<<<<<",
+    "P<UTOERIKSSON<<ANNA<MARIA<B<<<<<<<<<<<<<<<<<",     # not a letter fillers turn into
+    "P<UTO" + "A" * 20 + "<<" + "B" * 15 + "<K",        # no filler follows: a full field
+])
+def test_real_names_are_not_touched(l1):
+    r = parse_lines([l1, TD3[1]])
+    assert r.corrections == []
+    surname, _, given = l1[5:].rstrip("<").partition("<<")
+    assert r.fields["surname"] == surname.replace("<", " ")
+    assert r.fields["given_names"] == given.replace("<", " ")

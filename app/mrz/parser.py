@@ -84,13 +84,46 @@ def parse_date(yymmdd: str, kind: str, today: date | None = None) -> str | None:
         return None
 
 
-def parse_name(s: str) -> tuple[str, str]:
-    # Name parts are joined by '<' and surname/given names by '<<', so a run of
-    # three or more '<' can only be filler: anything after it is OCR noise
-    # (fillers are often misread as K, C or G).
-    s = _alpha(s).split("<<<", 1)[0].rstrip("<")
+# The filler '<' is often misread as K, C or G. Three or more of these letters
+# at the very end of the name field are a misread filler tail, not a name.
+NOISE_TAIL = re.compile(r"<*[KCG]{3,}$")
+# One such letter standing alone between the name and the filler: IVAN<K<<<<
+NOISE_LETTER = re.compile(r"(?<=[A-Z])<[KCG]$")
+
+
+def _split_name(s: str) -> tuple[str, str]:
     surname, _, given = s.partition("<<")
     return surname.replace("<", " ").strip(), given.replace("<", " ").strip()
+
+
+def parse_name(s: str, corrections: list[Correction] | None = None) -> tuple[str, str]:
+    """Split the name field into surname and given names.
+
+    Name parts are joined by '<' and surname/given names by '<<', so a run of
+    three or more '<' can only be filler: anything after it is OCR noise.
+    Fillers misread as K, C or G are removed as well, and since the name has
+    no check digit to confirm it, every such removal is reported in
+    `corrections`. A name that really ends in K, C or G right before a fully
+    misread filler tail loses those letters too: the two cannot be told apart.
+    """
+    head, filler, _ = _alpha(s).partition("<<<")
+    head = head.rstrip("<")
+    name = head
+    tail = NOISE_TAIL.search(name)
+    if tail and tail.start() > 0:
+        name = name[:tail.start()]
+        filler = True
+    if filler:
+        name = NOISE_LETTER.sub("", name)
+    result = _split_name(name)
+    if corrections is not None and name != head:
+        for key, before, after in zip(NAME_FIELDS, _split_name(head), result):
+            if before != after:
+                corrections.append(Correction(key, before, after))
+    return result
+
+
+NAME_FIELDS = ("surname", "given_names")
 
 
 def _strip(s: str) -> str:
@@ -194,7 +227,7 @@ def parse_td3(l1: str, l2: str, visa: bool = False) -> MRZResult:
     fields: dict = {}
     checks: dict = {}
     corr: list[Correction] = []
-    surname, given = parse_name(l1[5:44])
+    surname, given = parse_name(l1[5:44], corr)
     fields.update(
         document_code=_strip(_alpha(l1[0:2])),
         issuing_country=_strip(_alpha(l1[2:5])),
@@ -220,7 +253,7 @@ def parse_td2(l1: str, l2: str, visa: bool = False) -> MRZResult:
     fields: dict = {}
     checks: dict = {}
     corr: list[Correction] = []
-    surname, given = parse_name(l1[5:36])
+    surname, given = parse_name(l1[5:36], corr)
     fields.update(
         document_code=_strip(_alpha(l1[0:2])),
         issuing_country=_strip(_alpha(l1[2:5])),
@@ -261,7 +294,7 @@ def parse_td1(l1: str, l2: str, l3: str) -> MRZResult:
     dob, dob_cd = _num(l2[0:6]), _num(l2[6])
     exp, exp_cd = _num(l2[8:14]), _num(l2[14])
     opt2 = l2[18:29]
-    surname, given = parse_name(l3)
+    surname, given = parse_name(l3, corr)
     fields.update(
         document_code=_strip(_alpha(l1[0:2])),
         issuing_country=_strip(_alpha(l1[2:5])),
@@ -360,7 +393,9 @@ def merge_results(results: list[MRZResult]) -> MRZResult:
     if lines == best.lines:
         return best
     merged = _dispatch(lines, best.format)
-    merged.corrections = best.corrections
+    # keep the fixes of the best reading; name fixes come from the voted line
+    merged.corrections = ([c for c in best.corrections if c.field not in NAME_FIELDS]
+                          + [c for c in merged.corrections if c.field in NAME_FIELDS])
     return merged
 
 

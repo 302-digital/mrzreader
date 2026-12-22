@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from .countries import country_name
-from .parser import MRZResult
+from .parser import NOISE_TAIL, MRZResult, _alpha
 
 ADULT_AGE = 18
 
@@ -35,11 +35,13 @@ def _date(value: str | None) -> date | None:
 def names_truncated(result: MRZResult) -> bool:
     """A name that does not fit is cut off, and then no filler is left at the end of the field.
 
-    A run of three fillers anywhere means the name ended there (what follows is OCR noise).
+    A run of three fillers anywhere means the name ended there (what follows is OCR noise),
+    and so does a filler tail misread as K, C or G.
     """
     line, start, end = NAME_FIELD[result.format]
     name = result.lines[line][start:end]
-    return bool(name) and not name.endswith("<") and "<<<" not in name
+    return (bool(name) and not name.endswith("<") and "<<<" not in name
+            and not NOISE_TAIL.search(_alpha(name)))
 
 
 def derive(result: MRZResult, today: date | None = None) -> dict:

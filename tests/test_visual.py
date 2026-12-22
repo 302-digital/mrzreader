@@ -67,6 +67,9 @@ def test_names_truncated():
     noisy = td3()
     noisy[0] = noisy[0][:40] + "KKKK"
     assert derive(parse_lines(noisy), TODAY)["names_truncated"] is False
+    # ... and neither is a filler tail that came out as letters
+    noisy[0] = noisy[0].rstrip("<").ljust(44, "K")
+    assert derive(parse_lines(noisy), TODAY)["names_truncated"] is False
 
 
 def test_country_names():

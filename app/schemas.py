@@ -142,7 +142,10 @@ class MRZResult(BaseModel):
     derived: Derived
     checks: MRZChecks
     corrections: list[Correction] = Field(
-        ..., description="Automatic fixes of OCR confusions (O/0, I/1, B/8...) accepted by a check digit")
+        ..., description="Automatic fixes of OCR confusions: O/0, I/1, B/8... in the document "
+                         "number, accepted by a check digit, and filler characters misread as "
+                         "K, C or G that were removed from the end of a name (no check digit "
+                         "confirms those)")
 
     model_config = ConfigDict(json_schema_extra={"examples": [{
         "format": "TD3", "valid": True, "score": 1.0, "lines": TD3_LINES,

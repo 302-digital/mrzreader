@@ -274,6 +274,10 @@ Response:
 - `corrections` lists automatic fixes of OCR confusions (`O↔0`, `I↔1`, `B↔8`, ...)
   in the document number. A fix is applied only when exactly one candidate with
   the fewest swaps matches the check digit.
+  It also reports fillers misread as `K`, `C` or `G` that were dropped from the end
+  of a name (`field` is `surname` or `given_names`): a tail of three or more such
+  letters, or a single one between the name and the filler (`IVAN<K<<<<`). No check
+  digit covers the name, so treat these entries as a prompt to compare with the page.
 - `derived` is computed from the MRZ fields and the server's date, nothing in it is read
   from the image. A value that depends on a date is `null` when that date's check digit
   failed. `names_truncated` tells that the name did not fit into the MRZ (39 characters
