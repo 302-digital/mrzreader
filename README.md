@@ -186,6 +186,12 @@ Actions, base images and scanner images are pinned by commit SHA or digest, so a
 cannot change what runs. Scanner versions and dev tools are locked in `uv.lock` or pinned
 by digest in the workflows (Dependabot does not update the digests in workflow `env`).
 
+Accepted exceptions, each listed with its reason in the workflow and removed when a fix ships:
+
+| Advisory | Package | Why it is ignored |
+|---|---|---|
+| CVE-2026-137940 | Pillow 13.0.0 | A crash in `ImageMath` divide/modulo; the service never calls `ImageMath`, and no fixed release exists yet |
+
 Not covered by these checks and still worth doing: branch protection on `main` that requires
 the `docker`, `security` and `codeql` checks, GitHub secret scanning with push protection,
 and Dependabot alerts (repository settings, done by an admin); no outbound network for the
