@@ -7,7 +7,7 @@ const TEXTS = {
     privacy: "Images are processed in memory and never stored. Only the decoded data is returned.",
     copy: "Copy JSON", clear: "Clear", apiDocs: "API docs",
     valid: "VALID", failed: "CHECK FAILED", checkFailed: "check digit", composite: "Composite check",
-    corrected: "Corrected OCR errors:", ms: "ms",
+    corrected: "Corrected OCR errors:", ms: "ms", age: "Age", years: "y.", expiry: "Validity", expired: "expired {n} days ago", validFor: "valid for {n} more days", truncated: "The name did not fit into the MRZ and is cut off", visual: "Printed fields (OCR, no check digit)", place_of_birth: "Place of birth", issue_date: "Date of issue", authority: "Issuing authority", confidence: "confidence",
     fields: {
       document_code: "Document type", issuing_country: "Issuing country", document_number: "Document number",
       surname: "Surname", given_names: "Given names", nationality: "Nationality", birth_date: "Date of birth",
@@ -20,7 +20,7 @@ const TEXTS = {
     privacy: "Изображения обрабатываются в памяти и нигде не сохраняются. Возвращаются только распознанные данные.",
     copy: "Скопировать JSON", clear: "Очистить", apiDocs: "Документация API",
     valid: "ВЕРНО", failed: "ОШИБКА ПРОВЕРКИ", checkFailed: "контрольная цифра", composite: "Общая контрольная цифра",
-    corrected: "Исправлены ошибки OCR:", ms: "мс",
+    corrected: "Исправлены ошибки OCR:", ms: "мс", age: "Возраст", years: "лет", expiry: "Срок действия", expired: "истёк {n} дн. назад", validFor: "действует ещё {n} дн.", truncated: "Имя не поместилось в MRZ и обрезано", visual: "Поля со страницы (OCR, без контрольных цифр)", place_of_birth: "Место рождения", issue_date: "Дата выдачи", authority: "Орган выдачи", confidence: "уверенность",
     fields: {
       document_code: "Тип документа", issuing_country: "Страна выдачи", document_number: "Номер документа",
       surname: "Фамилия", given_names: "Имя", nationality: "Гражданство", birth_date: "Дата рождения",
@@ -33,7 +33,7 @@ const TEXTS = {
     privacy: "Görseller bellekte işlenir ve hiçbir yerde saklanmaz. Yalnızca okunan veriler döndürülür.",
     copy: "JSON'u kopyala", clear: "Temizle", apiDocs: "API belgeleri",
     valid: "GEÇERLİ", failed: "KONTROL BAŞARISIZ", checkFailed: "kontrol hanesi", composite: "Bileşik kontrol",
-    corrected: "Düzeltilen OCR hataları:", ms: "ms",
+    corrected: "Düzeltilen OCR hataları:", ms: "ms", age: "Yaş", years: "yaş", expiry: "Geçerlilik", expired: "süresi {n} gün önce doldu", validFor: "{n} gün daha geçerli", truncated: "Ad MRZ alanına sığmadı ve kesildi", visual: "Basılı alanlar (OCR, kontrol hanesi yok)", place_of_birth: "Doğum yeri", issue_date: "Veriliş tarihi", authority: "Veren makam", confidence: "güven",
     fields: {
       document_code: "Belge türü", issuing_country: "Veren ülke", document_number: "Belge numarası",
       surname: "Soyadı", given_names: "Adı", nationality: "Uyruğu", birth_date: "Doğum tarihi",
@@ -46,7 +46,7 @@ const TEXTS = {
     privacy: "تُعالَج الصور في الذاكرة ولا تُحفَظ أبدًا. تُعاد البيانات المقروءة فقط.",
     copy: "نسخ JSON", clear: "محو", apiDocs: "توثيق API",
     valid: "صالح", failed: "فشل التحقق", checkFailed: "رقم التحقق", composite: "رقم التحقق المركّب",
-    corrected: "أخطاء OCR المصحَّحة:", ms: "ملّي ث",
+    corrected: "أخطاء OCR المصحَّحة:", ms: "ملّي ث", age: "العمر", years: "سنة", expiry: "الصلاحية", expired: "انتهت قبل {n} يومًا", validFor: "صالح لمدة {n} يومًا أخرى", truncated: "الاسم لم يتّسع في MRZ وتم اقتطاعه", visual: "الحقول المطبوعة (OCR، بلا رقم تحقق)", place_of_birth: "مكان الميلاد", issue_date: "تاريخ الإصدار", authority: "جهة الإصدار", confidence: "الثقة",
     fields: {
       document_code: "نوع المستند", issuing_country: "الدولة المُصدِرة", document_number: "رقم المستند",
       surname: "اسم العائلة", given_names: "الاسم الأول", nationality: "الجنسية", birth_date: "تاريخ الميلاد",
@@ -69,7 +69,7 @@ const scanner = $("scanner");
 let last = null;
 let t = TEXTS.en;
 
-function row(label, value, check) {
+function row(label, value, check, note) {
   const tr = document.createElement("tr");
   const th = document.createElement("th");
   th.textContent = label;
@@ -84,7 +84,23 @@ function row(label, value, check) {
     mark.textContent = check ? "✓" : `✗ ${t.checkFailed}`;
     td.append(mark);
   }
+  if (note) {
+    const small = document.createElement("span");
+    small.className = "note";
+    small.textContent = note;
+    td.append(small);
+  }
   tr.append(th, td);
+  return tr;
+}
+
+function heading(text, cls = "") {
+  const tr = document.createElement("tr");
+  const th = document.createElement("th");
+  th.colSpan = 2;
+  th.className = `section ${cls}`.trim();
+  th.textContent = text;
+  tr.append(th);
   return tr;
 }
 
@@ -97,12 +113,29 @@ function show(data) {
   $("time").textContent = data.meta ? `${data.meta.elapsed_ms} ${t.ms}` : "";
 
   const rows = [];
+  const d = data.derived || {};
   for (const [key, check] of FIELDS) {
     if (!(key in data.fields)) continue;
     if (data.fields[key] === "" && !check) continue;
-    rows.push(row(t.fields[key], data.fields[key], check ? data.checks[check] ?? undefined : undefined));
+    // Country names come from `derived`; the codes are what the MRZ says.
+    const name = { issuing_country: d.issuing_country_name, nationality: d.nationality_name }[key];
+    rows.push(row(t.fields[key], data.fields[key], check ? data.checks[check] ?? undefined : undefined, name));
   }
   if (typeof data.checks.composite === "boolean") rows.push(row(t.composite, undefined, data.checks.composite));
+  if (d.age !== null && d.age !== undefined) rows.push(row(t.age, `${d.age} ${t.years}`));
+  if (typeof d.days_until_expiry === "number") {
+    const n = Math.abs(d.days_until_expiry);
+    rows.push(row(t.expiry, (d.expired ? t.expired : t.validFor).replace("{n}", n)));
+  }
+  if (d.names_truncated) rows.push(heading(t.truncated, "warn"));
+  if (data.visual) {
+    const found = ["place_of_birth", "issue_date", "authority"].filter((k) => data.visual[k]);
+    if (found.length) rows.push(heading(t.visual));
+    for (const k of found) {
+      const f = data.visual[k];
+      rows.push(row(t[k], f.value, undefined, `${t.confidence} ${Math.round(f.confidence * 100)}%`));
+    }
+  }
   $("fields").replaceChildren(...rows);
 
   $("lines").textContent = data.lines.join("\n");

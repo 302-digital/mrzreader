@@ -25,12 +25,17 @@ class ParseRequest(BaseModel):
         None, description="Force a format; detected from the lines when omitted.")
 
 
+VISUAL_DESCRIPTION = ("Also read the printed fields the MRZ does not carry (passports only): "
+                      "place of birth, date of issue and issuing authority.")
+
+
 class Base64Request(BaseModel):
     image: str = Field(
         ..., description="Base64-encoded JPEG/PNG/WebP/TIFF/BMP image. "
                          "A data URL (`data:image/jpeg;base64,...`) is accepted.",
         examples=["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ..."],
     )
+    visual: bool = Field(True, description=VISUAL_DESCRIPTION)
 
 
 # ---------- responses ----------
@@ -75,6 +80,58 @@ class Correction(BaseModel):
     corrected: str = Field(..., examples=["L898902C3"])
 
 
+class Derived(BaseModel):
+    """Computed from the MRZ fields and today's date; nothing here is read from the image.
+
+    Values that depend on a date are null when that date is unreadable or its check digit failed.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_type: Literal["passport", "visa", "id_card", "other"] = Field(
+        ..., description="From the first letter of the document code")
+    issuing_country_name: str | None = Field(..., description="English name; null for an unknown code")
+    nationality_name: str | None = Field(..., description="English name; null for an unknown code")
+    age: int | None = Field(..., description="Full years on the server's current date")
+    is_adult: bool | None = Field(..., description="Age is 18 or more")
+    expired: bool | None = Field(..., description="The expiry date is in the past")
+    days_until_expiry: int | None = Field(..., description="Negative when expired")
+    names_truncated: bool = Field(
+        ..., description="The name did not fit into the MRZ and was cut off there, so "
+                         "`surname` / `given_names` may be incomplete")
+
+
+class VisualField(BaseModel):
+    value: str
+    confidence: float = Field(..., ge=0, le=1, description="OCR confidence; there is no check digit")
+
+
+class VisualDate(BaseModel):
+    value: str = Field(..., description="ISO 8601 date")
+    raw: str = Field(..., description="The text the date was read from")
+    confidence: float = Field(..., ge=0, le=1, description="OCR confidence; there is no check digit")
+
+
+class VisualZone(BaseModel):
+    """Printed fields that the MRZ does not carry, read with plain OCR.
+
+    Unlike `fields`, nothing here is protected by a check digit, and none of it affects `valid`.
+    A field is null when its caption or value could not be read.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    place_of_birth: VisualField | None
+    issue_date: VisualDate | None = Field(
+        ..., description="Always later than the date of birth and earlier than the date of expiry")
+    authority: VisualField | None = Field(..., description="Issuing authority")
+
+
+DERIVED_EXAMPLE = {"document_type": "passport", "issuing_country_name": "Utopia",
+                   "nationality_name": "Utopia", "age": 52, "is_adult": True, "expired": True,
+                   "days_until_expiry": -5364, "names_truncated": False}
+
+
 class MRZResult(BaseModel):
     format: MRZFormat
     valid: bool = Field(..., description="All check digits matched. The name line has no check "
@@ -82,6 +139,7 @@ class MRZResult(BaseModel):
     score: float = Field(..., ge=0, le=1, description="Share of check digits that matched")
     lines: list[str] = Field(..., description="MRZ lines as read and normalized to the format length")
     fields: MRZFields
+    derived: Derived
     checks: MRZChecks
     corrections: list[Correction] = Field(
         ..., description="Automatic fixes of OCR confusions (O/0, I/1, B/8...) accepted by a check digit")
@@ -93,6 +151,7 @@ class MRZResult(BaseModel):
                    "nationality": "UTO", "birth_date": "1974-08-12", "birth_date_raw": "740812",
                    "sex": "F", "expiry_date": "2012-04-15", "expiry_date_raw": "120415",
                    "personal_number": "ZE184226B"},
+        "derived": DERIVED_EXAMPLE,
         "checks": {"document_number": True, "birth_date": True, "expiry_date": True,
                    "personal_number": True, "composite": True},
         "corrections": [],
@@ -114,10 +173,16 @@ class RecognitionMeta(BaseModel):
 
 
 class RecognitionResult(MRZResult):
+    visual: VisualZone | None = Field(
+        ..., description="Passports only; null for other documents, when `visual=false` was "
+                         "requested, or when the extra OCR pass failed")
     meta: RecognitionMeta
 
     model_config = ConfigDict(json_schema_extra={"examples": [{
         **MRZResult.model_config["json_schema_extra"]["examples"][0],
+        "visual": {"place_of_birth": {"value": "ZENITH", "confidence": 0.93},
+                   "issue_date": {"value": "2002-04-16", "raw": "16 APR/AVR 02", "confidence": 0.91},
+                   "authority": {"value": "PASSPORT OFFICE", "confidence": 0.9}},
         "meta": {"roi": {"x": 16, "y": 778, "width": 1133, "height": 122},
                  "rotation": 0, "attempts": 3, "elapsed_ms": 327},
     }]})

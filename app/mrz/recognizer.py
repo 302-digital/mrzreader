@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from .parser import MRZResult, find_mrz, merge_results
+from .visual import read_visual
 
 Image.MAX_IMAGE_PIXELS = int(os.getenv("MRZ_MAX_IMAGE_PIXELS", 50_000_000))
 
@@ -44,6 +45,9 @@ class Recognition:
     rotation: int
     attempts: int
     elapsed_ms: int
+    angle: float = 0.0        # skew of the MRZ block, degrees
+    precise: bool = False     # roi is the detected MRZ block, not a fallback area
+    visual: dict | None = None
 
 
 def load_image(data: bytes) -> np.ndarray:
@@ -177,14 +181,16 @@ def recognize(gray: np.ndarray) -> Recognition:
     t0 = time.monotonic()
     best: MRZResult | None = None
     best_roi, best_rot, attempts = None, 0, 0
+    best_angle, best_precise = 0.0, False
 
     for rotation in (0, 180):
         img = gray if rotation == 0 else cv2.rotate(gray, cv2.ROTATE_180)
         h, w = img.shape
         regions = find_mrz_regions(img)
+        detected = len(regions)
         # fallbacks: the bottom part and the whole image
         regions += [((0, int(h * 0.6), w, h - int(h * 0.6)), 0.0), ((0, 0, w, h), 0.0)]
-        for (x, y, rw, rh), angle in regions:
+        for index, ((x, y, rw, rh), angle) in enumerate(regions):
             crop = _crop(img, (x, y, rw, rh), angle)
             if crop.size == 0:
                 continue
@@ -199,10 +205,30 @@ def recognize(gray: np.ndarray) -> Recognition:
             res = merge_results(reads)
             if best is None or res.score > best.score:
                 best, best_roi, best_rot = res, (x, y, rw, rh), rotation
+                best_angle, best_precise = angle, index < detected
             if best.valid:
                 return Recognition(best, best_roi, best_rot, attempts,
-                                   int((time.monotonic() - t0) * 1000))
+                                   int((time.monotonic() - t0) * 1000), best_angle, best_precise)
         if best is not None and best.score >= 0.5:
             break  # a plausible MRZ was found, no need to flip
 
-    return Recognition(best, best_roi, best_rot, attempts, int((time.monotonic() - t0) * 1000))
+    return Recognition(best, best_roi, best_rot, attempts, int((time.monotonic() - t0) * 1000),
+                       best_angle, best_precise)
+
+
+def add_visual(gray: np.ndarray, rec: Recognition) -> Recognition:
+    """Read the visual zone of a passport page into `rec.visual`.
+
+    Best effort: these fields are extras, so an OCR failure here leaves them empty
+    instead of failing a request whose MRZ was read.
+    """
+    if rec.result is None:
+        return rec
+    t0 = time.monotonic()
+    try:
+        rec.visual = read_visual(gray, rec.result, rec.roi, rec.rotation, rec.angle, rec.precise,
+                                 TESS_CMD, TESS_TIMEOUT)
+    except OCRError:
+        rec.visual = None
+    rec.elapsed_ms += int((time.monotonic() - t0) * 1000)
+    return rec

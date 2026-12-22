@@ -13,6 +13,8 @@
 
 A REST service that recognizes the Machine Readable Zone (MRZ) of travel documents
 per ICAO 9303: passports (TD3), ID cards (TD1, TD2) and visas (MRV-A, MRV-B).
+For passports it also reads the printed fields the MRZ does not carry (place of birth,
+date of issue, issuing authority) and computes age, expiry status and country names.
 
 Stack: Python 3.12 · FastAPI · OpenCV (MRZ zone detection) · Tesseract 5 (OCR).
 
@@ -217,8 +219,8 @@ The API version in the specification is taken from `pyproject.toml`; CI refuses 
 
 | Method | Path | What it does |
 |---|---|---|
-| `POST` | `/api/v1/mrz/recognize` | Image (`multipart/form-data`, field `file`) → MRZ |
-| `POST` | `/api/v1/mrz/recognize/base64` | `{"image": "<base64 or data URL>"}` → MRZ |
+| `POST` | `/api/v1/mrz/recognize` | Image (`multipart/form-data`, field `file`) → MRZ. `?visual=false` skips the printed fields |
+| `POST` | `/api/v1/mrz/recognize/base64` | `{"image": "<base64 or data URL>", "visual": true}` → MRZ |
 | `POST` | `/api/v1/mrz/parse` | `{"lines": [...], "format": null}` → parse and validate ready MRZ lines |
 | `GET`  | `/health` | Readiness check (Tesseract is available) |
 
@@ -242,9 +244,19 @@ Response:
     "birth_date": "1985-03-15", "sex": "M", "expiry_date": "2030-01-01",
     "personal_number": "", "...": "..."
   },
+  "derived": {
+    "document_type": "passport", "issuing_country_name": "Russian Federation",
+    "nationality_name": "Russian Federation", "age": 41, "is_adult": true,
+    "expired": false, "days_until_expiry": 1106, "names_truncated": false
+  },
   "checks": {"document_number": true, "birth_date": true, "expiry_date": true,
              "personal_number": true, "composite": true},
   "corrections": [],
+  "visual": {
+    "place_of_birth": {"value": "MOSCOW", "confidence": 0.96},
+    "issue_date": {"value": "2020-01-02", "raw": "02 JAN 2020", "confidence": 0.93},
+    "authority": {"value": "MFA 77001", "confidence": 0.91}
+  },
   "meta": {"roi": {"x": 16, "y": 778, "width": 1133, "height": 122},
            "rotation": 0, "attempts": 3, "elapsed_ms": 327}
 }
@@ -256,6 +268,16 @@ Response:
 - `corrections` lists automatic fixes of OCR confusions (`O↔0`, `I↔1`, `B↔8`, ...)
   in the document number. A fix is applied only when exactly one candidate with
   the fewest swaps matches the check digit.
+- `derived` is computed from the MRZ fields and the server's date, nothing in it is read
+  from the image. A value that depends on a date is `null` when that date's check digit
+  failed. `names_truncated` tells that the name did not fit into the MRZ (39 characters
+  in a passport) and was cut off there.
+- `visual` holds the printed fields the MRZ does not carry, for passports only (`null`
+  for other documents and with `visual=false`). **The MRZ is the only source for
+  everything it contains**: nothing read from the page ever replaces an MRZ field or
+  changes `valid`. These fields have no check digit, so each comes with an OCR
+  `confidence`, and a doubtful reading is returned as `null` rather than as a guess.
+  The date of issue is accepted only between the date of birth and the date of expiry.
 - Every error has the same shape: `{"detail": {"error": "<code>", "message": "..."}}`.
 
 | Status | `error` | When |
@@ -279,6 +301,17 @@ Response:
    on the name line.
 5. If nothing is found, try the bottom 40% of the image, the whole image,
    then a 180° rotation.
+6. For a passport, crop the page above the MRZ (its place follows from the MRZ box),
+   even out the lighting and the security background, and run one plain English OCR
+   pass. Fields are found by their English captions (`Place of birth`, `Date of issue`,
+   `Authority`); the value is the text right under or after the caption. Without a
+   readable caption the date of issue is still found as the one date on the page that
+   is not in the MRZ.
+
+The printed fields are read in English only. Passports whose captions are not in
+English give `null` for place of birth and authority. This pass was tuned on synthetic
+pages, not on a set of real passports: measure it on your own documents before relying
+on it.
 
 ## Configuration (env)
 
@@ -286,7 +319,8 @@ Response:
 |---|---|---|
 | `MRZ_MAX_UPLOAD_BYTES` | `10485760` | Upload size limit |
 | `MRZ_MAX_IMAGE_PIXELS` | `50000000` | Decompression bomb protection |
-| `MRZ_TESS_LANG` | `eng` | Tesseract model |
+| `MRZ_TESS_LANG` | `eng` | Tesseract model for the MRZ |
+| `MRZ_VISUAL_LANG` | `eng` | Tesseract model for the printed fields |
 | `MRZ_TESS_TIMEOUT` | `20` | Seconds before one Tesseract pass is aborted |
 | `MRZ_DEMO_ENABLED` | `true` | Serve the demo page at `/demo/` |
 | `MRZ_WIDGET_ENABLED` | `true` | Serve the `<mrz-scanner>` widget at `/widget/` |

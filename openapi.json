@@ -56,17 +56,31 @@
           "mrz"
         ],
         "summary": "Recognize MRZ in an image (multipart)",
-        "description": "Find the MRZ in a document image, read it and validate the check digits.\n\nA response with `valid: false` still carries everything that was read:\n`checks` shows which check digits failed.",
+        "description": "Find the MRZ in a document image, read it and validate the check digits.\n\nA response with `valid: false` still carries everything that was read:\n`checks` shows which check digits failed.\n\nThe MRZ is the only source for everything it contains. For a passport, `visual` adds the\nprinted fields the MRZ does not carry; they have no check digit and never affect `valid`.",
         "operationId": "recognize_upload_api_v1_mrz_recognize_post",
+        "parameters": [
+          {
+            "name": "visual",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Also read the printed fields the MRZ does not carry (passports only): place of birth, date of issue and issuing authority.",
+              "default": true,
+              "title": "Visual"
+            },
+            "description": "Also read the printed fields the MRZ does not carry (passports only): place of birth, date of issue and issuing authority."
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "multipart/form-data": {
               "schema": {
                 "$ref": "#/components/schemas/Body_recognize_upload_api_v1_mrz_recognize_post"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -83,9 +97,6 @@
             "description": "The body cannot be parsed, or the image is empty or cannot be decoded",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
                 "examples": {
                   "empty_image": {
                     "value": {
@@ -111,6 +122,9 @@
                       }
                     }
                   }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -119,9 +133,6 @@
             "description": "The image exceeds `MRZ_MAX_UPLOAD_BYTES` or `MRZ_MAX_IMAGE_PIXELS`",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
                 "examples": {
                   "too_large": {
                     "value": {
@@ -131,6 +142,9 @@
                       }
                     }
                   }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -139,9 +153,6 @@
             "description": "No MRZ was found, or the request is invalid",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
                 "examples": {
                   "mrz_not_found": {
                     "value": {
@@ -171,6 +182,9 @@
                       }
                     }
                   }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -179,9 +193,6 @@
             "description": "The OCR engine is not available or failed",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
                 "examples": {
                   "tesseract_unavailable": {
                     "value": {
@@ -191,6 +202,9 @@
                       }
                     }
                   }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -456,6 +470,12 @@
             "examples": [
               "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ..."
             ]
+          },
+          "visual": {
+            "type": "boolean",
+            "title": "Visual",
+            "description": "Also read the printed fields the MRZ does not carry (passports only): place of birth, date of issue and issuing authority.",
+            "default": true
           }
         },
         "type": "object",
@@ -511,6 +531,112 @@
           "corrected"
         ],
         "title": "Correction"
+      },
+      "Derived": {
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "enum": [
+              "passport",
+              "visa",
+              "id_card",
+              "other"
+            ],
+            "title": "Document Type",
+            "description": "From the first letter of the document code"
+          },
+          "issuing_country_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuing Country Name",
+            "description": "English name; null for an unknown code"
+          },
+          "nationality_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nationality Name",
+            "description": "English name; null for an unknown code"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age",
+            "description": "Full years on the server's current date"
+          },
+          "is_adult": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Adult",
+            "description": "Age is 18 or more"
+          },
+          "expired": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expired",
+            "description": "The expiry date is in the past"
+          },
+          "days_until_expiry": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Until Expiry",
+            "description": "Negative when expired"
+          },
+          "names_truncated": {
+            "type": "boolean",
+            "title": "Names Truncated",
+            "description": "The name did not fit into the MRZ and was cut off there, so `surname` / `given_names` may be incomplete"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "document_type",
+          "issuing_country_name",
+          "nationality_name",
+          "age",
+          "is_adult",
+          "expired",
+          "days_until_expiry",
+          "names_truncated"
+        ],
+        "title": "Derived",
+        "description": "Computed from the MRZ fields and today's date; nothing here is read from the image.\n\nValues that depend on a date are null when that date is unreadable or its check digit failed."
       },
       "ErrorDetail": {
         "properties": {
@@ -854,6 +980,9 @@
           "fields": {
             "$ref": "#/components/schemas/MRZFields"
           },
+          "derived": {
+            "$ref": "#/components/schemas/Derived"
+          },
           "checks": {
             "$ref": "#/components/schemas/MRZChecks"
           },
@@ -873,6 +1002,7 @@
           "score",
           "lines",
           "fields",
+          "derived",
           "checks",
           "corrections"
         ],
@@ -887,6 +1017,16 @@
               "personal_number": true
             },
             "corrections": [],
+            "derived": {
+              "age": 52,
+              "days_until_expiry": -5364,
+              "document_type": "passport",
+              "expired": true,
+              "is_adult": true,
+              "issuing_country_name": "Utopia",
+              "names_truncated": false,
+              "nationality_name": "Utopia"
+            },
             "fields": {
               "birth_date": "1974-08-12",
               "birth_date_raw": "740812",
@@ -1060,6 +1200,9 @@
           "fields": {
             "$ref": "#/components/schemas/MRZFields"
           },
+          "derived": {
+            "$ref": "#/components/schemas/Derived"
+          },
           "checks": {
             "$ref": "#/components/schemas/MRZChecks"
           },
@@ -1070,6 +1213,17 @@
             "type": "array",
             "title": "Corrections",
             "description": "Automatic fixes of OCR confusions (O/0, I/1, B/8...) accepted by a check digit"
+          },
+          "visual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisualZone"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Passports only; null for other documents, when `visual=false` was requested, or when the extra OCR pass failed"
           },
           "meta": {
             "$ref": "#/components/schemas/RecognitionMeta"
@@ -1082,8 +1236,10 @@
           "score",
           "lines",
           "fields",
+          "derived",
           "checks",
           "corrections",
+          "visual",
           "meta"
         ],
         "title": "RecognitionResult",
@@ -1097,6 +1253,16 @@
               "personal_number": true
             },
             "corrections": [],
+            "derived": {
+              "age": 52,
+              "days_until_expiry": -5364,
+              "document_type": "passport",
+              "expired": true,
+              "is_adult": true,
+              "issuing_country_name": "Utopia",
+              "names_truncated": false,
+              "nationality_name": "Utopia"
+            },
             "fields": {
               "birth_date": "1974-08-12",
               "birth_date_raw": "740812",
@@ -1128,9 +1294,118 @@
               "rotation": 0
             },
             "score": 1.0,
-            "valid": true
+            "valid": true,
+            "visual": {
+              "authority": {
+                "confidence": 0.9,
+                "value": "PASSPORT OFFICE"
+              },
+              "issue_date": {
+                "confidence": 0.91,
+                "raw": "16 APR/AVR 02",
+                "value": "2002-04-16"
+              },
+              "place_of_birth": {
+                "confidence": 0.93,
+                "value": "ZENITH"
+              }
+            }
           }
         ]
+      },
+      "VisualDate": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value",
+            "description": "ISO 8601 date"
+          },
+          "raw": {
+            "type": "string",
+            "title": "Raw",
+            "description": "The text the date was read from"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "description": "OCR confidence; there is no check digit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "raw",
+          "confidence"
+        ],
+        "title": "VisualDate"
+      },
+      "VisualField": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "description": "OCR confidence; there is no check digit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "confidence"
+        ],
+        "title": "VisualField"
+      },
+      "VisualZone": {
+        "properties": {
+          "place_of_birth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisualField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issue_date": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisualDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Always later than the date of birth and earlier than the date of expiry"
+          },
+          "authority": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisualField"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Issuing authority"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "place_of_birth",
+          "issue_date",
+          "authority"
+        ],
+        "title": "VisualZone",
+        "description": "Printed fields that the MRZ does not carry, read with plain OCR.\n\nUnlike `fields`, nothing here is protected by a check digit, and none of it affects `valid`.\nA field is null when its caption or value could not be read."
       }
     }
   },

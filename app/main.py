@@ -8,7 +8,7 @@ import os
 import tomllib
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -16,9 +16,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from .mrz.derived import derive
 from .mrz.parser import parse_lines
-from .mrz.recognizer import ImageError, OCRError, load_image, recognize, tesseract_version
-from .schemas import Base64Request, Health, MRZResult, ParseRequest, RecognitionResult, error
+from .mrz.recognizer import (ImageError, OCRError, add_visual, load_image, recognize,
+                             tesseract_version)
+from .schemas import (VISUAL_DESCRIPTION, Base64Request, Health, MRZResult, ParseRequest,
+                      RecognitionResult, error)
 
 MAX_UPLOAD = int(os.getenv("MRZ_MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
 def _flag(name: str) -> bool:
@@ -132,11 +135,18 @@ def _fail(status: int, code: str, message: str, **extra) -> HTTPException:
     return HTTPException(status, detail={"error": code, "message": message, **extra})
 
 
+def _result(result) -> dict:
+    out = result.to_dict()
+    out["derived"] = derive(result)
+    return out
+
+
 def _response(rec) -> dict:
     if rec.result is None:
         raise _fail(422, "mrz_not_found", "No MRZ found in the image",
                     attempts=rec.attempts, elapsed_ms=rec.elapsed_ms)
-    out = rec.result.to_dict()
+    out = _result(rec.result)
+    out["visual"] = rec.visual
     out["meta"] = {
         "roi": dict(zip(("x", "y", "width", "height"), rec.roi)) if rec.roi else None,
         "rotation": rec.rotation,
@@ -146,7 +156,12 @@ def _response(rec) -> dict:
     return out
 
 
-async def _recognize_bytes(data: bytes) -> dict:
+def _recognize(gray, visual: bool):
+    rec = recognize(gray)
+    return add_visual(gray, rec) if visual else rec
+
+
+async def _recognize_bytes(data: bytes, visual: bool) -> dict:
     if not data:
         raise _fail(400, "empty_image", "Empty file")
     if len(data) > MAX_UPLOAD:
@@ -157,7 +172,7 @@ async def _recognize_bytes(data: bytes) -> dict:
         status = 413 if e.too_large else 400
         raise _fail(status, "too_large" if e.too_large else "bad_image", str(e)) from e
     try:
-        rec = await run_in_threadpool(recognize, gray)
+        rec = await run_in_threadpool(_recognize, gray, visual)
     except OCRError as e:
         raise _fail(503, "tesseract_unavailable", str(e)) from e
     return _response(rec)
@@ -180,14 +195,18 @@ def health() -> dict:
           responses=IMAGE_ERRORS)
 async def recognize_upload(
     file: UploadFile = File(..., description="Document photo or scan: JPEG, PNG, WebP, TIFF or BMP"),
+    visual: bool = Query(True, description=VISUAL_DESCRIPTION),
 ) -> dict:
     """Find the MRZ in a document image, read it and validate the check digits.
 
     A response with `valid: false` still carries everything that was read:
     `checks` shows which check digits failed.
+
+    The MRZ is the only source for everything it contains. For a passport, `visual` adds the
+    printed fields the MRZ does not carry; they have no check digit and never affect `valid`.
     """
     data = await file.read(MAX_UPLOAD + 1)
-    return await _recognize_bytes(data)
+    return await _recognize_bytes(data, visual)
 
 
 @app.post("/api/v1/mrz/recognize/base64", tags=["mrz"],
@@ -206,7 +225,7 @@ async def recognize_base64(req: Base64Request) -> dict:
         data = base64.b64decode(payload, validate=True)
     except (binascii.Error, ValueError) as e:
         raise _fail(400, "bad_base64", "Invalid base64") from e
-    return await _recognize_bytes(data)
+    return await _recognize_bytes(data, req.visual)
 
 
 @app.post("/api/v1/mrz/parse", tags=["mrz"], summary="Parse and validate ready MRZ lines",
@@ -224,7 +243,7 @@ def parse(req: ParseRequest) -> dict:
     its check digit.
     """
     try:
-        return parse_lines(req.lines, req.format).to_dict()
+        return _result(parse_lines(req.lines, req.format))
     except ValueError as e:
         raise _fail(422, "bad_mrz", str(e)) from e
 

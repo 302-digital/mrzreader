@@ -110,3 +110,6 @@ footer a { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+td .note { margin-inline-start: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+th.section { width: auto; padding-top: 14px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+th.section.warn { color: var(--warn); text-transform: none; letter-spacing: 0; }
